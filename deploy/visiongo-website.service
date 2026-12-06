@@ -13,7 +13,7 @@ Environment=PORT=8600
 Environment=PUBLIC_ORIGIN=https://visiongo.com.cn
 Environment=DEFAULT_LOCALE=zh
 # VisionCloud panels that sign in with this edition (see .env.example).
-Environment=PORTAL_REDIRECT_URIS=https://api.visiongo.com.cn/v1/admin,https://cloud.visiongo.com.cn/v1/admin
+Environment=PORTAL_REDIRECT_URIS=https://api.visiongo.com.cn/v1/admin,https://cloud.visiongo.com.cn/v1/admin,https://training.visiongo.com.cn/auth/visiongo/callback
 # VisionCloud of this edition: organization credits, ledger and usage (CLOUD_API_URL),
 # and the address handed to Studio and Edge in desktop tokens (CLOUD_BASE_URL).
 Environment=CLOUD_API_URL=https://api.visiongo.com.cn
