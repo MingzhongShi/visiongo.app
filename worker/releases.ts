@@ -32,14 +32,46 @@ function manifest(row: ManifestRow): Record<string, string> {
   return body;
 }
 
-function httpsUrl(value: unknown): string | null | undefined {
+const DEFAULT_RELEASE_HOSTS = [
+  'github.com',
+  'objects.githubusercontent.com',
+  'visiongo.app',
+  '.visiongo.app',
+  'visiongo.com.cn',
+  '.visiongo.com.cn',
+];
+
+function allowedReleaseHosts(env?: Env): string[] {
+  const extra = (env?.RELEASE_ALLOWED_HOSTS || '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  return extra.length > 0 ? extra : DEFAULT_RELEASE_HOSTS;
+}
+
+export function isTrustedReleaseHost(hostname: string, allowlist: string[]): boolean {
+  const host = hostname.toLowerCase().replace(/\.$/, '');
+  return allowlist.some((rule) => (rule.startsWith('.') ? host.endsWith(rule) : host === rule));
+}
+
+function httpsUrl(value: unknown, env?: Env): string | null | undefined {
   if (value === undefined || value === null || value === '') return null;
   if (typeof value !== 'string' || value.length > 1024) return undefined;
   try {
-    return new URL(value).protocol === 'https:' ? value : undefined;
+    const parsed = new URL(value);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return undefined;
+    if (!isTrustedReleaseHost(parsed.hostname, allowedReleaseHosts(env))) return undefined;
+    return value;
   } catch {
     return undefined;
   }
+}
+
+function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
 }
 
 /** Handles GET /api/releases/{studio|edge|runtime}; null for any other path. */
@@ -70,6 +102,17 @@ export async function handleReleaseAdmin(request: Request, env: Env, url: URL): 
     return json({ releases: results || [] });
   }
   if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+  const reqOrigin = request.headers.get('Origin');
+  if (reqOrigin && reqOrigin !== url.origin) {
+    return json({ error: 'Cross-origin release publish is not allowed' }, 403);
+  }
+  const requiredSecret = (env.RELEASE_PUBLISH_SECRET || '').trim();
+  if (requiredSecret) {
+    const presented = (request.headers.get('X-Release-Admin-Secret') || '').trim();
+    if (!presented || !safeEqual(presented, requiredSecret)) {
+      return json({ error: 'Valid X-Release-Admin-Secret header is required to publish releases' }, 403);
+    }
+  }
   const body = await request.json().catch(() => null) as Record<string, unknown> | null;
   if (!body || typeof body !== 'object') return json({ error: 'A JSON object is required' }, 400);
   const product = String(body.product ?? '');
@@ -77,8 +120,8 @@ export async function handleReleaseAdmin(request: Request, env: Env, url: URL): 
   const channel = String(body.channel ?? 'stable');
   const latest = String(body.latest ?? '');
   const minSupported = String(body.min_supported ?? '');
-  const downloadUrl = httpsUrl(body.url);
-  const notesUrl = httpsUrl(body.notes_url);
+  const downloadUrl = httpsUrl(body.url, env);
+  const notesUrl = httpsUrl(body.notes_url, env);
   const sha256 = body.sha256 === undefined || body.sha256 === null || body.sha256 === '' ? null : String(body.sha256).toLowerCase();
   if (!MANIFEST_PRODUCTS.has(product) || !NAME.test(platform) || !NAME.test(channel)) {
     return json({ error: 'product must be studio, edge or runtime; platform and channel are required' }, 400);
@@ -87,7 +130,10 @@ export async function handleReleaseAdmin(request: Request, env: Env, url: URL): 
     return json({ error: 'latest and min_supported must be versions such as 6.1.0, min_supported not above latest' }, 400);
   }
   if (downloadUrl === undefined || notesUrl === undefined || (sha256 !== null && !SHA256.test(sha256))) {
-    return json({ error: 'url and notes_url must be https; sha256 must be 64 hex digits' }, 400);
+    return json({ error: 'url and notes_url must be trusted https release URLs; sha256 must be 64 hex digits' }, 400);
+  }
+  if (downloadUrl !== null && sha256 === null) {
+    return json({ error: 'sha256 is required whenever a download url is published' }, 400);
   }
   const timestamp = new Date().toISOString();
   const publishedAt = typeof body.published_at === 'string' && body.published_at ? body.published_at.slice(0, 64) : timestamp;

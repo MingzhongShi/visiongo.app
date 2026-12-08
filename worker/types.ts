@@ -106,6 +106,8 @@ export interface UserDownloadRecord {
 }
 
 export interface Env {
+  RELEASE_ALLOWED_HOSTS?: string;
+  RELEASE_PUBLISH_SECRET?: string;
   ASSETS: {
     fetch: (request: Request) => Promise<Response>;
   };
