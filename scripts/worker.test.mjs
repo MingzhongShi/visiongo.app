@@ -230,10 +230,12 @@ test('the China edition defaults to Chinese unless the visitor chose a language'
   assert.notEqual((await go('/about', environment())).status, 302, 'international edition stays English');
 });
 
-test('auth config lists only exact https portal redirect URIs', async () => {
-  const env = { ...environment(), PORTAL_REDIRECT_URIS: ' https://cloud.visiongo.com.cn/v1/admin ,http://cloud.visiongo.com.cn/v1/x,https://a.example/p?q=1,https://cloud.visiongo.com.cn/v1/organization,not a url' };
+test('auth config lists only exact https portal redirect URIs, or http on a private address', async () => {
+  const env = { ...environment(), PORTAL_REDIRECT_URIS: ' https://cloud.visiongo.com.cn/v1/admin ,http://cloud.visiongo.com.cn/v1/x,https://a.example/p?q=1,https://cloud.visiongo.com.cn/v1/organization,not a url'
+    + ',http://10.0.0.5:8725/v1/admin,http://192.168.1.200:8725/v1/admin,http://172.20.0.1/v1/admin,http://172.32.0.1/v1/admin,http://8.8.8.8/v1/admin,http://10.0.0.5.evil.com/v1/admin' };
   const body = await (await request('/api/auth/config', undefined, env)).json();
-  assert.deepEqual(body.portalRedirectUris, ['https://cloud.visiongo.com.cn/v1/admin', 'https://cloud.visiongo.com.cn/v1/organization']);
+  assert.deepEqual(body.portalRedirectUris, ['https://cloud.visiongo.com.cn/v1/admin', 'https://cloud.visiongo.com.cn/v1/organization',
+    'http://10.0.0.5:8725/v1/admin', 'http://192.168.1.200:8725/v1/admin', 'http://172.20.0.1/v1/admin']);
   assert.deepEqual((await (await request('/api/auth/config')).json()).portalRedirectUris, []);
 });
 
