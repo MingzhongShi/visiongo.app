@@ -2,7 +2,17 @@ import type { Env, User } from '../types';
 import { getSessionUser } from '../auth';
 import { authMethods, methodEnabled } from '../authMethods';
 
-/** PORTAL_REDIRECT_URIS as a list of absolute https URLs; anything else is ignored. */
+/** A private IPv4 address (10/8, 172.16/12, 192.168/16): an admin panel opened over the company VPN. */
+function privateIPv4(host: string): boolean {
+  const parts = host.split('.').map(Number);
+  if (parts.length !== 4 || parts.some(n => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+  const [a, b] = parts;
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
+/** PORTAL_REDIRECT_URIS as a list of absolute https URLs, or http URLs on a private IPv4 address
+ * (the Cloud admin panel reached over WireGuard, e.g. http://10.0.0.5:8725/v1/admin); anything else
+ * is ignored. The panel still uses PKCE (S256), so a code seen on the wire cannot be redeemed. */
 function portalRedirectUris(env: Env): string[] {
   return (env.PORTAL_REDIRECT_URIS || '')
     .split(',')
@@ -10,7 +20,8 @@ function portalRedirectUris(env: Env): string[] {
     .filter(item => {
       try {
         const parsed = new URL(item);
-        return parsed.protocol === 'https:' && parsed.href === item && !parsed.search && !parsed.hash;
+        const secure = parsed.protocol === 'https:' || (parsed.protocol === 'http:' && privateIPv4(parsed.hostname));
+        return secure && parsed.href === item && !parsed.search && !parsed.hash;
       } catch {
         return false;
       }
