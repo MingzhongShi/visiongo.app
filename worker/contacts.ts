@@ -1,6 +1,8 @@
 import type { Env } from './types';
 import { getSessionUser } from './auth';
 import { allowRequest, json, requireDatabase } from './reliability';
+import { createWebsiteServiceToken } from './auth/desktopTokens';
+import { cloudApiUrl } from './cloudAccounts';
 
 type Inquiry = { id: string; name: string; email: string; company: string; country: string; product: string; message: string; locale: string; source: string; notification_attempts: number };
 type AdminInquiryRow = { id: string; name: string; email: string; company: string; country: string; product: string; message: string; locale: string; source: string; created_at: string; notification_status: string };
@@ -56,6 +58,7 @@ export async function receiveInquiry(request: Request, env: Env, ctx: ExecutionC
     if (!saved) throw new Error('Inquiry was not persisted');
     if (saved.email !== inquiry.email || saved.message !== inquiry.message) return json({ error: 'Submission ID already used.' }, 409);
     ctx.waitUntil(dispatchInquiries(env).catch(() => console.error('[Contact] Notification dispatch unavailable')));
+    ctx.waitUntil(forwardInquiries(env).catch(() => console.error('[Contact] Cloud forward unavailable')));
     return json({ success: true, referenceId: saved.id }, 201);
   } catch {
     console.error('[Contact] Inquiry storage unavailable');
@@ -99,3 +102,50 @@ export async function dispatchInquiries(env: Env): Promise<void> {
     ).run();
   }
 }
+
+type ForwardRow = { id: string; name: string; email: string; company: string; country: string; product: string;
+  message: string; locale: string; source: string; created_at: string; cloud_attempts: number };
+
+/**
+ * Forwards saved inquiries to VisionCloud (SDK credits 5) with the website's service token, so VisionPM opens a
+ * sales lead. The same lease pattern as the e-mail; VisionCloud ignores an inquiry it already has.
+ */
+export async function forwardInquiries(env: Env): Promise<void> {
+  const base = cloudApiUrl(env);
+  if (!base || !env.DESKTOP_TOKEN_PRIVATE_KEY) return;
+  const db = requireDatabase(env);
+  const now = Date.now();
+  const pending = await db.prepare(
+    "SELECT id FROM contact_inquiries WHERE cloud_status = 'pending' AND cloud_next_attempt_at <= ? AND cloud_attempts < 10 ORDER BY created_at LIMIT 20"
+  ).bind(now).all<{ id: string }>();
+  if (!pending.results.length) return;
+  const edition = /visiongo\.com\.cn/.test(env.DESKTOP_TOKEN_ISSUER || '') ? 'cn' : 'intl';
+  const token = await createWebsiteServiceToken(env);
+  for (const item of pending.results) {
+    const row = await db.prepare(
+      "UPDATE contact_inquiries SET cloud_attempts = cloud_attempts + 1, cloud_next_attempt_at = ? WHERE id = ? AND cloud_status = 'pending' AND cloud_next_attempt_at <= ? RETURNING id, name, email, company, country, product, message, locale, source, created_at, cloud_attempts"
+    ).bind(now + 5 * 60 * 1000, item.id, now).first<ForwardRow>();
+    if (!row) continue;
+    let delivered = false;
+    try {
+      const response = await fetch(`${base}/v1/website/inquiries`, {
+        method: 'POST', signal: AbortSignal.timeout(10000),
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          inquiry_id: row.id, edition, name: row.name, email: row.email, company: row.company || undefined,
+          country: row.country || undefined, product: row.product || undefined, message: row.message,
+          locale: row.locale, source: row.source || undefined, created_at: Date.parse(row.created_at) || now,
+        }),
+      });
+      delivered = response.ok;
+      await response.body?.cancel();
+    } catch {
+      console.error('[Contact] Cloud forward attempt failed');
+    }
+    await db.prepare('UPDATE contact_inquiries SET cloud_status = ?, cloud_next_attempt_at = ? WHERE id = ?').bind(
+      delivered ? 'sent' : row.cloud_attempts >= 10 ? 'failed' : 'pending',
+      Date.now() + Math.min(2 ** row.cloud_attempts, 60) * 60 * 1000, row.id
+    ).run();
+  }
+}
+

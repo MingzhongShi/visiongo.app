@@ -8,7 +8,7 @@ const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws
 const { default: worker } = await vite.ssrLoadModule('/worker/index.ts');
 const auth = await vite.ssrLoadModule('/worker/auth.ts');
 const oauth = await vite.ssrLoadModule('/worker/githubOAuth.ts');
-const { dispatchInquiries } = await vite.ssrLoadModule('/worker/contacts.ts');
+const { dispatchInquiries, forwardInquiries } = await vite.ssrLoadModule('/worker/contacts.ts');
 const { GitHubReleaseProvider, GitHubDownloadProvider, inferPlatform, inferArch } = await vite.ssrLoadModule('/worker/github.ts');
 const databases = [];
 after(async () => { for (const db of databases) db.close(); await vite.close(); });
@@ -62,6 +62,27 @@ test('notification failures stay in the outbox and are retried with an idempoten
   env.DB.sqlite.exec('UPDATE contact_inquiries SET next_attempt_at = 0');
   await mockFetch(async (_url, options) => { keys.push(options.headers['Idempotency-Key']); return Response.json({ id: 'email-id' }); }, () => dispatchInquiries(env));
   row = env.DB.sqlite.prepare('SELECT * FROM contact_inquiries').get(); assert.equal(row.notification_status, 'sent'); assert.deepEqual(keys, [receipt.referenceId, receipt.referenceId]);
+});
+test('inquiries are forwarded to VisionCloud with the website service token and retried until accepted', async () => {
+  const keys = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+  const pkcs8 = Buffer.from(await crypto.subtle.exportKey('pkcs8', keys.privateKey)).toString('base64');
+  const env = environment();
+  const receipt = await (await request('/api/contact', { ...form(), company: 'Example Ltd' }, env)).json();
+  Object.assign(env, { CLOUD_API_URL: 'https://cloud.example.test', DESKTOP_TOKEN_ISSUER: 'https://visiongo.com.cn',
+    DESKTOP_TOKEN_PRIVATE_KEY: `-----BEGIN PRIVATE KEY-----\n${pkcs8.match(/.{1,64}/g).join('\n')}\n-----END PRIVATE KEY-----` });
+  const sent = [];
+  await mockFetch(async (url, options) => { sent.push([url, options]); return new Response('{}', { status: 503 }); }, () => forwardInquiries(env));
+  let row = env.DB.sqlite.prepare('SELECT * FROM contact_inquiries').get(); assert.equal(row.cloud_status, 'pending'); assert.equal(row.cloud_attempts, 1);
+  env.DB.sqlite.exec('UPDATE contact_inquiries SET cloud_next_attempt_at = 0');
+  await mockFetch(async (url, options) => { sent.push([url, options]); return Response.json({ inquiry_id: receipt.referenceId, duplicate: false }); }, () => forwardInquiries(env));
+  row = env.DB.sqlite.prepare('SELECT * FROM contact_inquiries').get(); assert.equal(row.cloud_status, 'sent');
+  assert.equal(sent[1][0], 'https://cloud.example.test/v1/website/inquiries');
+  const body = JSON.parse(sent[1][1].body);
+  assert.deepEqual([body.inquiry_id, body.edition, body.company, body.email], [receipt.referenceId, 'cn', 'Example Ltd', 'engineer@example.com']);
+  const claims = JSON.parse(Buffer.from(sent[1][1].headers.Authorization.split('.')[1], 'base64url').toString());
+  assert.deepEqual([claims.sub, claims.tenant_id, claims.role], ['website', 'visiongo-platform', 'website_service']);
+  assert.ok(claims.exp - claims.iat <= 300);
+  await mockFetch(async () => { throw new Error('must not be called again'); }, () => forwardInquiries(env));
 });
 test('missing or failing email service reports failure without code disclosure', async () => {
   const env = environment(); const response = await request('/api/auth/email/send-code', { email: 'new@example.com' }, env);
