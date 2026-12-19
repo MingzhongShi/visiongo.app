@@ -21,6 +21,10 @@ import { SeoHead } from '../components/SeoHead';
 import { AuthCard } from '../components/AuthCard';
 import { ChangePasswordPanel } from '../components/account/ChangePasswordPanel';
 import { CreditsPanel } from '../components/account/CreditsPanel';
+import { StationsPanel } from '../components/account/StationsPanel';
+import { BugReportsPanel } from '../components/account/BugReportsPanel';
+import { ChangesPanel } from '../components/account/ChangesPanel';
+import { MonthlyReportPanel } from '../components/account/MonthlyReportPanel';
 import { DesktopSessionsPanel, type DesktopSession } from '../components/account/DesktopSessionsPanel';
 import { OrganizationDetail, OrganizationPicker, PlatformOrganizationsPanel } from '../components/account/OrganizationPanels';
 import { PlatformAdminPanel } from '../components/account/PlatformAdminPanel';
@@ -315,6 +319,10 @@ const Account: React.FC<{ zh: boolean; user: AuthUser; logout: () => Promise<voi
               <OrganizationPicker zh={zh} orgs={orgs} selected={orgId} onSelect={selectOrg} />
             </Panel>
             {org && current.id === 'organization' && <OrganizationDetail key={org.id} zh={zh} org={org} platformAdmin={orgs.platformAdmin} />}
+            {org && current.id === 'organization' && orgs.creditsAvailable && <StationsPanel key={`stations-${org.id}`} zh={zh} organization={org} />}
+            {org && current.id === 'organization' && orgs.creditsAvailable && <MonthlyReportPanel key={`report-${org.id}`} zh={zh} organization={org} />}
+            {org && current.id === 'organization' && orgs.creditsAvailable && <BugReportsPanel key={`bugs-${org.id}`} zh={zh} organization={org} />}
+            {org && current.id === 'organization' && orgs.creditsAvailable && <ChangesPanel key={`changes-${org.id}`} zh={zh} organization={org} />}
             {org && current.id === 'credits' && (orgs.creditsAvailable
               ? <CreditsPanel key={org.id} zh={zh} organization={org} cloudAdminUrl={orgs.cloudAdminUrl} />
               : <Alert>{accountPageText(zh).cloudServicesAre}</Alert>)}

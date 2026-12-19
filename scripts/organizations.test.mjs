@@ -454,6 +454,52 @@ test('administrators read the account with a token for that organization; member
   assert.equal(outsider.requests.length, 0);
 });
 
+test('every member reads the organization stations through VisionCloud (credits 4); outsiders do not', async () => {
+  const { env, bob, eve, orgId } = await creditsSetup();
+  const listing = creditsGolden('station_list.json') || { tenant_id: orgId, stations: [], generated_at: 1 };
+  const read = await withCloud(() => cloudJson({ ...listing, tenant_id: orgId }),
+                               async () => call(env, `/api/orgs/${orgId}/stations`, { cookie: await cookieFor(bob.id) }));
+  assert.equal(read.result.status, 200);
+  assert.equal(read.requests[0].url, `https://cloud.example.test/v1/accounts/${orgId}/stations`);
+  assert.equal((await verifiedClaims(read.requests[0].authorization.replace('Bearer ', ''))).role, 'member');
+  assert.equal(read.result.body.stations.length, listing.stations.length);
+  const outsider = await withCloud(() => cloudJson(listing),
+                                   async () => call(env, `/api/orgs/${orgId}/stations`, { cookie: await cookieFor(eve.id) }));
+  assert.equal(outsider.result.status, 403);
+  assert.equal(outsider.requests.length, 0);
+});
+
+test('every member reads the organization bug reports through VisionCloud (credits 6)', async () => {
+  const { env, bob, eve, orgId } = await creditsSetup();
+  const listing = creditsGolden('bug_report_list.json') || { tenant_id: orgId, reports: [] };
+  const read = await withCloud(() => cloudJson({ ...listing, tenant_id: orgId }),
+                               async () => call(env, `/api/orgs/${orgId}/bug-reports`, { cookie: await cookieFor(bob.id) }));
+  assert.equal(read.result.status, 200);
+  assert.equal(read.requests[0].url, `https://cloud.example.test/v1/accounts/${orgId}/bug-reports`);
+  const outsider = await withCloud(() => cloudJson(listing),
+                                   async () => call(env, `/api/orgs/${orgId}/bug-reports`, { cookie: await cookieFor(eve.id) }));
+  assert.equal(outsider.result.status, 403);
+  assert.equal(outsider.requests.length, 0);
+});
+
+test('every member pages the organization change history through VisionCloud (credits 7)', async () => {
+  const { env, bob, orgId } = await creditsSetup();
+  const listing = creditsGolden('change_list.json') || { tenant_id: orgId, changes: [] };
+  const read = await withCloud(() => cloudJson({ ...listing, tenant_id: orgId }),
+                               async () => call(env, `/api/orgs/${orgId}/changes?cursor=1.2&limit=30&evil=1`, { cookie: await cookieFor(bob.id) }));
+  assert.equal(read.result.status, 200);
+  assert.equal(read.requests[0].url, `https://cloud.example.test/v1/accounts/${orgId}/changes?cursor=1.2&limit=30`);
+});
+
+test('every member reads the monthly report through VisionCloud (credits 8)', async () => {
+  const { env, bob, orgId } = await creditsSetup();
+  const listing = creditsGolden('monthly_report.json') || { tenant_id: orgId, month: '2026-12', stations: [] };
+  const read = await withCloud(() => cloudJson({ ...listing, tenant_id: orgId }),
+                               async () => call(env, `/api/orgs/${orgId}/report?month=2026-12&x=1`, { cookie: await cookieFor(bob.id) }));
+  assert.equal(read.result.status, 200);
+  assert.equal(read.requests[0].url, `https://cloud.example.test/v1/accounts/${orgId}/report?month=2026-12`);
+});
+
 test('platform administrators read any organization; VisionCloud errors and outages are reported', async () => {
   const { env, root, orgId } = await creditsSetup();
   const ok = await withCloud(() => cloudJson({ tenant_id: orgId, opened: false, notices: [] }),
