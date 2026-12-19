@@ -8,7 +8,7 @@
 import type { Env } from './types';
 import { json } from './reliability';
 import { withErrorCode } from './errorCodes';
-import { receiveInquiry, dispatchInquiries, handleAdminInquiriesApi } from './contacts';
+import { receiveInquiry, dispatchInquiries, forwardInquiries, handleAdminInquiriesApi } from './contacts';
 import { handleReleaseAdmin, handleReleaseManifest } from './releases';
 import { handleAccountApi, handleAdminUsersApi } from './accountAdmin';
 import { handleDesktopSessionApi } from './desktopSessions';
@@ -63,6 +63,7 @@ async function cleanUp(env: Env): Promise<void> {
     env.DB!.prepare('DELETE FROM email_verification_codes WHERE expires_at <= ?').bind(now),
   ]);
   await dispatchInquiries(env);
+  await forwardInquiries(env).catch(() => console.error('[Contact] Cloud forward unavailable'));
 }
 
 export default {
