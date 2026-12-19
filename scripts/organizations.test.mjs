@@ -482,6 +482,15 @@ test('every member reads the organization bug reports through VisionCloud (credi
   assert.equal(outsider.requests.length, 0);
 });
 
+test('every member pages the organization change history through VisionCloud (credits 7)', async () => {
+  const { env, bob, orgId } = await creditsSetup();
+  const listing = creditsGolden('change_list.json') || { tenant_id: orgId, changes: [] };
+  const read = await withCloud(() => cloudJson({ ...listing, tenant_id: orgId }),
+                               async () => call(env, `/api/orgs/${orgId}/changes?cursor=1.2&limit=30&evil=1`, { cookie: await cookieFor(bob.id) }));
+  assert.equal(read.result.status, 200);
+  assert.equal(read.requests[0].url, `https://cloud.example.test/v1/accounts/${orgId}/changes?cursor=1.2&limit=30`);
+});
+
 test('platform administrators read any organization; VisionCloud errors and outages are reported', async () => {
   const { env, root, orgId } = await creditsSetup();
   const ok = await withCloud(() => cloudJson({ tenant_id: orgId, opened: false, notices: [] }),
