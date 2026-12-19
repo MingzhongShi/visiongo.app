@@ -16,13 +16,16 @@ import { loadOrganization, resolveTenant } from './organizations';
 import type { Env, TenantSummary, User } from './types';
 
 const CLOUD_TIMEOUT_MS = 10_000;
-const PATH = /^\/api\/orgs\/([A-Za-z0-9_-]{1,128})\/(?:credits(?:\/(transactions|usage))?|(stations))$/;
+const PATH = /^\/api\/orgs\/([A-Za-z0-9_-]{1,128})\/(?:credits(?:\/(transactions|usage))?|(stations|bug-reports|changes|report))$/;
 // Query parameters forwarded to VisionCloud, per view (SDK credits endpoints).
 const FORWARDED: Record<string, string[]> = {
   account: [],
   transactions: ['type', 'from', 'to', 'cursor', 'limit'],
   usage: ['from', 'to'],
   stations: [],
+  'bug-reports': [],
+  changes: ['site_id', 'cursor', 'limit'],
+  report: ['month'],
 };
 
 function json(body: unknown, status = 200): Response {
@@ -69,7 +72,7 @@ async function usageUsers(env: Env, ids: string[]): Promise<Record<string, { nam
   return users;
 }
 
-/** Handles /api/orgs/{id}/credits* and /api/orgs/{id}/stations; returns null for other paths. */
+/** Handles /api/orgs/{id}/credits*, /stations, /bug-reports, /changes and /report; returns null for other paths. */
 export async function handleCloudAccountApi(request: Request, env: Env, url: URL, user: User): Promise<Response | null> {
   const match = url.pathname.match(PATH);
   if (!match) return null;
@@ -82,8 +85,8 @@ export async function handleCloudAccountApi(request: Request, env: Env, url: URL
   const tenant = await tenantFor(env, user, orgId);
   if (!tenant) return json({ error: 'Organization membership required' }, 403);
   const admin = user.role === 'super_admin' || tenant.role === 'org_admin';
-  // Usage (own usage for members) and the stations (credits 4) are open to every member.
-  if (view !== 'usage' && view !== 'stations' && !admin) return json({ error: 'Organization administrator required' }, 403);
+  // Usage (own usage for members), stations (credits 4), bug reports (6), changes (7) and the monthly report (8) are open to every member.
+  if (!['usage', 'stations', 'bug-reports', 'changes', 'report'].includes(view) && !admin) return json({ error: 'Organization administrator required' }, 403);
 
   const query = new URLSearchParams();
   for (const name of FORWARDED[view]) {
