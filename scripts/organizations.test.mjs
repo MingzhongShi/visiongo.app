@@ -167,6 +167,32 @@ test('organizations the user does not belong to are refused at every step', asyn
   assert.equal((await call(env, `/api/orgs/${orgId}/members`, { cookie })).status, 403);
 });
 
+test('token answers list the active members, so a station can end the PINs of people who left (identity 5)', async () => {
+  const env = environment();
+  const root = addUser(env, 'root', 'root@visiongo.app', 'super_admin');
+  const boss = addUser(env, 'boss', 'boss@factory.example');
+  const alice = addUser(env, 'alice', 'alice@factory.example');
+  const orgId = await enterprise(env, root.id);
+  await desktopLogin(env, boss.id);
+  const bossCookie = await cookieFor(boss.id);
+  assert.equal((await call(env, `/api/orgs/${orgId}/members`, { cookie: bossCookie, body: { email: 'alice@factory.example', role: 'member' } })).status, 201);
+  await desktopLogin(env, alice.id, orgId);  // accepts the invitation
+
+  const station = await desktopLogin(env, boss.id, orgId);
+  assert.equal(station.status, 200);
+  assert.ok(station.body.active_member_ids.includes(alice.id));
+  assert.ok(station.body.active_member_ids.includes(boss.id));
+
+  assert.equal((await call(env, `/api/orgs/${orgId}/members/remove`, { cookie: bossCookie, body: { email: 'alice@factory.example' } })).status, 200);
+  const refreshed = await call(env, '/api/auth/refresh', { body: { refresh_token: station.body.refresh_token } });
+  assert.equal(refreshed.status, 200);
+  assert.ok(!refreshed.body.active_member_ids.includes(alice.id));
+  assert.ok(refreshed.body.active_member_ids.includes(boss.id));
+
+  const own = await desktopLogin(env, alice.id);
+  assert.deepEqual(own.body.active_member_ids, [alice.id]);  // the personal organization
+});
+
 test('a removed member can no longer refresh into the organization but can switch back to personal', async () => {
   const env = environment();
   const root = addUser(env, 'root', 'root@visiongo.app', 'super_admin');

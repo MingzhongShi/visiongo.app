@@ -1,7 +1,7 @@
 // Desktop sign-in endpoints of SDK/schemas/identity.json plus the page flow that mints the code.
 import type { Env, User } from '../types';
 import { createDesktopAccessToken, createDesktopAuthCode, getSession, getUserById, verifyDesktopAuthCode, verifyPkceChallenge } from '../auth';
-import { effectiveRole, rememberTenant, resolveTenant, ResolvedTenant } from '../organizations';
+import { activeMemberIds, effectiveRole, rememberTenant, resolveTenant, ResolvedTenant } from '../organizations';
 import { deviceName, inspectRefreshToken, issueRefreshToken, revokeWithRefreshToken, rotateRefreshToken } from '../desktopSessions';
 
 const TOKEN_PATHS = new Set(['/api/auth/token', '/api/auth/refresh', '/api/auth/switch-tenant', '/api/auth/revoke']);
@@ -57,6 +57,9 @@ async function tokenResponse(env: Env, user: User, resolved: ResolvedTenant,
   });
   const cloud = cloudBaseUrl(env);
   if (cloud) body.cloud_base_url = cloud;
+  // identity 5: who may still sign in as an engineer on a station of this organization.
+  const members = await activeMemberIds(env, resolved.tenant.tenant_id);
+  if (members) body.active_member_ids = members;
   return new Response(JSON.stringify(body), { status: 200, headers: DESKTOP_HEADERS });
 }
 
