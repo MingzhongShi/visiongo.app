@@ -138,6 +138,22 @@ export async function resolveTenant(env: Env, user: User, requested?: string | n
   return tenant ? { tenant, tenants, aiDataAuthorized: await aiDataAuthorized(env, tenant.tenant_id) } : null;
 }
 
+/** Most active members a token answer lists; a larger organization gets no list (identity 5). */
+export const ACTIVE_MEMBER_IDS_LIMIT = 2000;
+
+/**
+ * User ids of every active member of the organization (identity 5 active_member_ids): a station
+ * ends the offline engineer PINs of people who left. Undefined when the list would be too long.
+ */
+export async function activeMemberIds(env: Env, orgId: string): Promise<string[] | undefined> {
+  const { results } = await requireDatabase(env).prepare(
+    `SELECT user_id FROM organization_members WHERE org_id = ? AND status = 'active' AND user_id IS NOT NULL
+     ORDER BY user_id LIMIT ?`
+  ).bind(orgId, ACTIVE_MEMBER_IDS_LIMIT + 1).all<{ user_id: string }>();
+  const ids = (results || []).map(row => row.user_id);
+  return ids.length > ACTIVE_MEMBER_IDS_LIMIT ? undefined : ids;
+}
+
 export async function rememberTenant(env: Env, userId: string, tenantId: string): Promise<void> {
   await requireDatabase(env).prepare('UPDATE users SET last_tenant_id = ? WHERE id = ?').bind(tenantId, userId).run();
 }
@@ -156,7 +172,7 @@ export async function loadOrganization(env: Env, orgId: string): Promise<Organiz
     .bind(orgId).first<OrganizationRow>();
 }
 
-async function isActiveAdmin(env: Env, orgId: string, userId: string): Promise<boolean> {
+export async function isActiveAdmin(env: Env, orgId: string, userId: string): Promise<boolean> {
   const row = await requireDatabase(env).prepare(
     "SELECT 1 AS ok FROM organization_members WHERE org_id = ? AND user_id = ? AND status = 'active' AND role = 'admin'"
   ).bind(orgId, userId).first<{ ok: number }>();

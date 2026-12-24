@@ -2,7 +2,7 @@ import type { Env } from '../types';
 import { allowRequest, json } from '../reliability';
 import { isPublicPath, localizedPath, stripLocalePath } from '../../shared/routing';
 
-const BROWSER_WRITE_PREFIXES = ['/api/auth/email/', '/api/orgs/', '/api/admin/', '/api/account/'];
+const BROWSER_WRITE_PREFIXES = ['/api/auth/email/', '/api/auth/offline-', '/api/orgs/', '/api/admin/', '/api/account/'];
 const STATIC_ASSET = /\.(svg|png|jpg|jpeg|gif|ico|webp|woff|woff2|ttf|css|js|json|txt|xml)$/i;
 const APP_PAGES = new Set(['/my', '/account', '/auth/desktop']);
 const CONTENT_SECURITY_POLICY = [

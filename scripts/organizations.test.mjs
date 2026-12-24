@@ -167,6 +167,72 @@ test('organizations the user does not belong to are refused at every step', asyn
   assert.equal((await call(env, `/api/orgs/${orgId}/members`, { cookie })).status, 403);
 });
 
+test('token answers list the active members, so a station can end the PINs of people who left (identity 5)', async () => {
+  const env = environment();
+  const root = addUser(env, 'root', 'root@visiongo.app', 'super_admin');
+  const boss = addUser(env, 'boss', 'boss@factory.example');
+  const alice = addUser(env, 'alice', 'alice@factory.example');
+  const orgId = await enterprise(env, root.id);
+  await desktopLogin(env, boss.id);
+  const bossCookie = await cookieFor(boss.id);
+  assert.equal((await call(env, `/api/orgs/${orgId}/members`, { cookie: bossCookie, body: { email: 'alice@factory.example', role: 'member' } })).status, 201);
+  await desktopLogin(env, alice.id, orgId);  // accepts the invitation
+
+  const station = await desktopLogin(env, boss.id, orgId);
+  assert.equal(station.status, 200);
+  assert.ok(station.body.active_member_ids.includes(alice.id));
+  assert.ok(station.body.active_member_ids.includes(boss.id));
+
+  assert.equal((await call(env, `/api/orgs/${orgId}/members/remove`, { cookie: bossCookie, body: { email: 'alice@factory.example' } })).status, 200);
+  const refreshed = await call(env, '/api/auth/refresh', { body: { refresh_token: station.body.refresh_token } });
+  assert.equal(refreshed.status, 200);
+  assert.ok(!refreshed.body.active_member_ids.includes(alice.id));
+  assert.ok(refreshed.body.active_member_ids.includes(boss.id));
+
+  const own = await desktopLogin(env, alice.id);
+  assert.deepEqual(own.body.active_member_ids, [alice.id]);  // the personal organization
+});
+
+test('offline files for stations without internet are signed, typed for Studio and limited by role (identity 5)', async () => {
+  const env = environment();
+  const root = addUser(env, 'root', 'root@visiongo.app', 'super_admin');
+  const boss = addUser(env, 'boss', 'boss@factory.example');
+  const alice = addUser(env, 'alice', 'alice@factory.example');
+  const eve = addUser(env, 'eve', 'eve@example.com');
+  const orgId = await enterprise(env, root.id);
+  await desktopLogin(env, boss.id);
+  const bossCookie = await cookieFor(boss.id);
+  assert.equal((await call(env, `/api/orgs/${orgId}/members`, { cookie: bossCookie, body: { email: 'alice@factory.example', role: 'member' } })).status, 201);
+  await desktopLogin(env, alice.id, orgId);
+  const aliceCookie = await cookieFor(alice.id);
+
+  const card = await call(env, '/api/auth/offline-engineer-file', { cookie: aliceCookie, body: { tenant_id: orgId } });
+  assert.equal(card.status, 200);
+  assert.match(card.body.file_name, /\.vgauth$/);
+  const claims = await verifiedClaims(card.body.file);
+  assert.equal(claims.typ, 'offline_engineer');
+  assert.deepEqual(claims.aud, ['visionstudio']);
+  assert.equal(claims.sub, alice.id);
+  assert.equal(claims.tenant_id, orgId);
+  assert.equal(claims.exp, undefined);
+
+  // A member cannot export the member list; an administrator can.
+  assert.equal((await call(env, '/api/auth/offline-member-list', { cookie: aliceCookie, body: { tenant_id: orgId } })).status, 403);
+  const list = await call(env, '/api/auth/offline-member-list', { cookie: bossCookie, body: { tenant_id: orgId } });
+  assert.equal(list.status, 200);
+  const listed = await verifiedClaims(list.body.file);
+  assert.equal(listed.typ, 'member_list');
+  assert.ok(listed.active_member_ids.includes(alice.id));
+
+  // Outsiders and signed-out callers get nothing.
+  assert.equal((await call(env, '/api/auth/offline-engineer-file', { cookie: await cookieFor(eve.id), body: { tenant_id: orgId } })).status, 403);
+  assert.equal((await call(env, '/api/auth/offline-engineer-file', { body: { tenant_id: orgId } })).status, 401);
+  // An access token is not an offline file: it has no typ and another audience.
+  const access = await verifiedClaims((await desktopLogin(env, alice.id, orgId)).body.access_token);
+  assert.equal(access.typ, undefined);
+  assert.ok(!access.aud.includes('visionstudio'));
+});
+
 test('a removed member can no longer refresh into the organization but can switch back to personal', async () => {
   const env = environment();
   const root = addUser(env, 'root', 'root@visiongo.app', 'super_admin');

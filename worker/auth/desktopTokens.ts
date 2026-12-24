@@ -22,6 +22,41 @@ function pemToBytes(pem: string): Uint8Array {
   return Uint8Array.from(binary, char => char.charCodeAt(0));
 }
 
+/** Audience of the offline files a station that can never reach the internet imports (identity 5). */
+export const OFFLINE_FILE_AUDIENCE = ['visionstudio'];
+
+/**
+ * Compact RS256 JWS signed with the desktop token key (same kid and key set as the
+ * access token). The offline files use it too; their aud and typ keep them apart.
+ */
+export async function signDesktopJws(env: Env, payload: Record<string, unknown>): Promise<string> {
+  if (!env.DESKTOP_TOKEN_PRIVATE_KEY) {
+    throw new Error('DESKTOP_TOKEN_PRIVATE_KEY is not configured');
+  }
+  const header = {
+    alg: 'RS256',
+    typ: 'JWT',
+    kid: env.DESKTOP_TOKEN_KEY_ID || 'website-desktop-1',
+  };
+  const encoder = new TextEncoder();
+  const encodedHeader = base64Url(encoder.encode(JSON.stringify(header)));
+  const encodedPayload = base64Url(encoder.encode(JSON.stringify(payload)));
+  const signingInput = `${encodedHeader}.${encodedPayload}`;
+  const privateKey = await crypto.subtle.importKey(
+    'pkcs8',
+    pemToBytes(env.DESKTOP_TOKEN_PRIVATE_KEY),
+    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', privateKey, encoder.encode(signingInput));
+  return `${signingInput}.${base64Url(new Uint8Array(signature))}`;
+}
+
+export function desktopTokenIssuer(env: Env): string {
+  return env.DESKTOP_TOKEN_ISSUER || 'https://visiongo.app';
+}
+
 /**
  * Create a short-lived RS256 desktop token for the selected organization.
  * Claims follow SDK IdentityAccessTokenClaims: tenant_id is the organization
@@ -35,13 +70,8 @@ export async function createDesktopAccessToken(env: Env, user: User, tenant: Ten
 
   const now = Math.floor(Date.now() / 1000);
   const expiresIn = DESKTOP_TOKEN_LIFETIME_SECONDS;
-  const header = {
-    alg: 'RS256',
-    typ: 'JWT',
-    kid: env.DESKTOP_TOKEN_KEY_ID || 'website-desktop-1',
-  };
   const payload = {
-    iss: env.DESKTOP_TOKEN_ISSUER || 'https://visiongo.app',
+    iss: desktopTokenIssuer(env),
     aud: DESKTOP_TOKEN_AUDIENCE,
     sub: user.id,
     tenant_id: tenant.tenant_id,
@@ -56,24 +86,8 @@ export async function createDesktopAccessToken(env: Env, user: User, tenant: Ten
     // The organization's data authorization for VisionCloud AI (identity 2).
     ai_data_authorized: aiDataAuthorized,
   };
-  const encoder = new TextEncoder();
-  const encodedHeader = base64Url(encoder.encode(JSON.stringify(header)));
-  const encodedPayload = base64Url(encoder.encode(JSON.stringify(payload)));
-  const signingInput = `${encodedHeader}.${encodedPayload}`;
-  const privateKey = await crypto.subtle.importKey(
-    'pkcs8',
-    pemToBytes(env.DESKTOP_TOKEN_PRIVATE_KEY),
-    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
-    false,
-    ['sign']
-  );
-  const signature = await crypto.subtle.sign(
-    'RSASSA-PKCS1-v1_5',
-    privateKey,
-    encoder.encode(signingInput)
-  );
   return {
-    accessToken: `${signingInput}.${base64Url(new Uint8Array(signature))}`,
+    accessToken: await signDesktopJws(env, payload),
     expiresIn,
     tenantId: tenant.tenant_id,
   };
@@ -93,7 +107,7 @@ export async function createWebsiteServiceToken(env: Env): Promise<string> {
   const encoder = new TextEncoder();
   const header = { alg: 'RS256', typ: 'JWT', kid: env.DESKTOP_TOKEN_KEY_ID || 'website-desktop-1' };
   const payload = {
-    iss: env.DESKTOP_TOKEN_ISSUER || 'https://visiongo.app', aud: DESKTOP_TOKEN_AUDIENCE, sub: 'website',
+    iss: desktopTokenIssuer(env), aud: DESKTOP_TOKEN_AUDIENCE, sub: 'website',
     tenant_id: WEBSITE_SERVICE_TENANT, role: WEBSITE_SERVICE_ROLE, iat: now, exp: now + 300, jti: crypto.randomUUID(),
   };
   const signingInput = `${base64Url(encoder.encode(JSON.stringify(header)))}.${base64Url(encoder.encode(JSON.stringify(payload)))}`;
