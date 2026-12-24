@@ -172,7 +172,7 @@ export async function loadOrganization(env: Env, orgId: string): Promise<Organiz
     .bind(orgId).first<OrganizationRow>();
 }
 
-async function isActiveAdmin(env: Env, orgId: string, userId: string): Promise<boolean> {
+export async function isActiveAdmin(env: Env, orgId: string, userId: string): Promise<boolean> {
   const row = await requireDatabase(env).prepare(
     "SELECT 1 AS ok FROM organization_members WHERE org_id = ? AND user_id = ? AND status = 'active' AND role = 'admin'"
   ).bind(orgId, userId).first<{ ok: number }>();

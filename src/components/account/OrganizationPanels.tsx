@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Building2, Check, Plus, ShieldCheck, Trash2, User, UserPlus, Users } from 'lucide-react';
+import { Building2, Check, Download, Plus, ShieldCheck, Trash2, User, UserPlus, Users } from 'lucide-react';
 import { Alert, Panel, api, ui } from './ui';
 import { roleLabel, type OrgChoice, type Organization, type OrganizationsState } from './useOrganizations';
 import { organizationPanelsText } from '../../i18n/text/OrganizationPanels';
@@ -61,6 +61,40 @@ export const OrganizationPicker: React.FC<{
   );
 };
 
+/** Signed files for stations that can never reach the internet, carried there by USB (SDK identity 5). */
+const OfflineFilesPanel: React.FC<{ zh: boolean; org: OrgChoice }> = ({ zh, org }) => {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const download = async (path: string) => {
+    setBusy(true); setError('');
+    try {
+      const { ok, data } = await api(path, { tenant_id: org.id });
+      if (!ok || !data.file) { setError(data.error || organizationPanelsText(zh).operationFailed); return; }
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([data.file], { type: 'application/octet-stream' }));
+      link.download = data.file_name || 'visiongo.vgauth';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } finally { setBusy(false); }
+  };
+  return (
+    <Panel icon={<Download className="h-4 w-4 text-zinc-400" />} title={organizationPanelsText(zh).offlineFiles}
+           description={organizationPanelsText(zh).offlineFilesHint}>
+      {error && <Alert tone="error">{error}</Alert>}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={busy} className={ui.small} onClick={() => void download('/api/auth/offline-engineer-file')}>
+          {organizationPanelsText(zh).downloadEngineerFile}
+        </button>
+        {org.admin && (
+          <button type="button" disabled={busy} className={ui.small} onClick={() => void download('/api/auth/offline-member-list')}>
+            {organizationPanelsText(zh).downloadMemberList}
+          </button>
+        )}
+      </div>
+    </Panel>
+  );
+};
+
 /** Members and data authorization of one organization (organization section). */
 export const OrganizationDetail: React.FC<{ zh: boolean; org: OrgChoice; platformAdmin: boolean }> = ({ zh, org, platformAdmin }) => {
   const [members, setMembers] = useState<Member[]>([]);
@@ -98,6 +132,7 @@ export const OrganizationDetail: React.FC<{ zh: boolean; org: OrgChoice; platfor
         <Alert>
           {organizationPanelsText(zh).youAre(org.name)}
         </Alert>
+        {org.type === 'enterprise' && <OfflineFilesPanel zh={zh} org={org} />}
       </Panel>
     );
   }
@@ -178,6 +213,8 @@ export const OrganizationDetail: React.FC<{ zh: boolean; org: OrgChoice; platfor
           </>
         )}
       </Panel>
+
+      {enterprise && <OfflineFilesPanel zh={zh} org={org} />}
 
       {detail && (
         <Panel icon={<ShieldCheck className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />} title={organizationPanelsText(zh).aiDataAuthorization}

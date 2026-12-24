@@ -1,7 +1,8 @@
 // Desktop sign-in endpoints of SDK/schemas/identity.json plus the page flow that mints the code.
 import type { Env, User } from '../types';
 import { createDesktopAccessToken, createDesktopAuthCode, getSession, getUserById, verifyDesktopAuthCode, verifyPkceChallenge } from '../auth';
-import { activeMemberIds, effectiveRole, rememberTenant, resolveTenant, ResolvedTenant } from '../organizations';
+import { desktopTokenIssuer, OFFLINE_FILE_AUDIENCE, signDesktopJws } from '../auth/desktopTokens';
+import { activeMemberIds, effectiveRole, isActiveAdmin, rememberTenant, resolveTenant, ResolvedTenant } from '../organizations';
 import { deviceName, inspectRefreshToken, issueRefreshToken, revokeWithRefreshToken, rotateRefreshToken } from '../desktopSessions';
 
 const TOKEN_PATHS = new Set(['/api/auth/token', '/api/auth/refresh', '/api/auth/switch-tenant', '/api/auth/revoke']);
@@ -150,6 +151,46 @@ async function revoke(body: Body, env: Env): Promise<Response> {
   return new Response(JSON.stringify({ revoked }), { status: 200, headers: DESKTOP_HEADERS });
 }
 
+/** File name part: letters, digits, - and _ only. */
+const fileSafe = (value: string) => value.replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 64) || 'org';
+
+/**
+ * POST /api/auth/offline-engineer-file and /api/auth/offline-member-list (identity 5): signed files a
+ * station that can never reach the internet imports by USB. The website session cookie authenticates;
+ * the engineer file needs an active member of tenant_id, the member list an administrator of it.
+ */
+async function offlineFile(request: Request, env: Env, kind: 'offline_engineer' | 'member_list'): Promise<Response> {
+  const session = await getSession(env, request.headers.get('Cookie'));
+  if (!session) return pageAnswer({ error: 'Authenticated user no longer exists' }, 401);
+  const user = session.user;
+  try {
+    const body = await readBody(request);
+    const wanted = text(body.tenant_id);
+    if (!wanted) return pageAnswer({ error: 'tenant_id is required' }, 400);
+    const resolved = await resolveTenant(env, user, wanted);
+    if (!resolved) return pageAnswer({ error: 'You are not an active member of this organization' }, 403);
+    const tenant = resolved.tenant;
+    const now = Math.floor(Date.now() / 1000);
+    const common = { iss: desktopTokenIssuer(env), aud: OFFLINE_FILE_AUDIENCE, tenant_id: tenant.tenant_id, iat: now, jti: crypto.randomUUID() };
+    if (kind === 'offline_engineer') {
+      const file = await signDesktopJws(env, { typ: kind, ...common, sub: user.id,
+        username: user.displayName || user.email.split('@')[0], tenant_name: tenant.name });
+      return pageAnswer({ file, file_name: `engineer-${fileSafe(user.displayName || user.id)}.vgauth` }, 200);
+    }
+    if (user.role !== 'super_admin' && !await isActiveAdmin(env, tenant.tenant_id, user.id)) {
+      return pageAnswer({ error: 'Only an administrator of this organization can export the member list' }, 403);
+    }
+    const members = await activeMemberIds(env, tenant.tenant_id);
+    if (!members) return pageAnswer({ error: 'The organization has too many members for one file' }, 413);
+    const file = await signDesktopJws(env, { typ: kind, ...common, active_member_ids: members });
+    const day = new Date(now * 1000).toISOString().slice(0, 10);
+    return pageAnswer({ file, file_name: `members-${fileSafe(tenant.name)}-${day}.vgauth` }, 200);
+  } catch (err) {
+    console.error('[Offline File Error]:', err);
+    return pageAnswer({ error: 'Failed to create the offline file' }, 500);
+  }
+}
+
 const TOKEN_ENDPOINTS: Record<string, { run: (body: Body, env: Env) => Promise<Response>; log: string; failure: string }> = {
   '/api/auth/token': { run: exchangeCode, log: '[Token Exchange Error]:', failure: 'Failed to exchange authorization code' },
   '/api/auth/refresh': { run: (body, env) => rotate(body, env, false), log: '[Token Refresh Error]:', failure: 'Failed to refresh token' },
@@ -172,6 +213,8 @@ export async function handleDesktopAuthApi(request: Request, env: Env, url: URL)
   }
   if (request.method !== 'POST') return null;
   if (url.pathname === '/api/auth/desktop-code') return desktopCode(request, env);
+  if (url.pathname === '/api/auth/offline-engineer-file') return offlineFile(request, env, 'offline_engineer');
+  if (url.pathname === '/api/auth/offline-member-list') return offlineFile(request, env, 'member_list');
   const endpoint = TOKEN_ENDPOINTS[url.pathname];
   if (!endpoint) return null;
   try {
