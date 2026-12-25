@@ -1,6 +1,6 @@
 import { SiteLink } from '../components/SiteLink';
 import { api } from '../lib/api';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ReleaseCard } from '../components/ReleaseCard';
 import { ReleaseNotesModal } from '../components/ReleaseNotesModal';
 import { SeoHead } from '../components/SeoHead';
@@ -10,60 +10,67 @@ import { useLanguage } from '../i18n/LanguageContext';
 import { navbarText } from '../i18n/text/Navbar';
 import { downloadsPageText } from '../i18n/text/DownloadsPage';
 
-const PRODUCTS = ['visionstudio', 'visionruntime', 'visionedge'] as const;
-const emptyReleases = (): Record<DownloadableProduct, ProductRelease[]> => ({ visionstudio: [], visionruntime: [], visionedge: [] });
-const names = { visionstudio: 'VisionStudio', visionruntime: 'VisionRuntime', visionedge: 'VisionEdge' };
-
+/**
+ * One VisionAgent package card (Studio, Runtime and Edge ship together since 6.2).
+ * /downloads/:product/:version preselects that version; the earlier product slugs
+ * (visionstudio, visionruntime, visionedge) open the same card.
+ */
 export function DownloadsPage({ initialProduct, initialVersion }: { initialProduct?: DownloadableProduct; initialVersion?: string; onNavigate: (path: string) => void; onOpenContact: () => void }) {
   const { locale } = useLanguage();
   const zh = locale === 'zh';
-  const [releases, setReleases] = useState(emptyReleases);
-  const [errors, setErrors] = useState<Partial<Record<DownloadableProduct, string>>>({});
+  const text = downloadsPageText(zh);
+  // Prereleases are always fetched and filtered here, so a linked preview version is found
+  // and the preview toggle needs no second request.
+  const [allReleases, setAllReleases] = useState<ProductRelease[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [stale, setStale] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [includePrereleases, setIncludePrereleases] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [selected, setSelected] = useState<{ product: DownloadableProduct; release: ProductRelease } | null>(null);
-  const [missingVersion, setMissingVersion] = useState(false);
+  const [includePrereleases, setIncludePrereleases] = useState(false);
+  const [notes, setNotes] = useState<ProductRelease | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
-    setErrors({});
-    setSelected(null);
-    setMissingVersion(false);
+    setFailed(false);
+    setNotes(null);
     void (async () => {
       try {
-        const { ok, data } = await api(`/api/releases?includePrereleases=${includePrereleases}`, undefined, { signal: controller.signal });
-        if (!ok) throw new Error('Release service unavailable');
-        if (!data.releases || PRODUCTS.some(product => !Array.isArray(data.releases[product]))) throw new Error('Invalid releases response');
+        const { ok, data } = await api('/api/releases?includePrereleases=true', undefined, { signal: controller.signal });
+        if (!ok || !Array.isArray(data.releases)) throw new Error('Release service unavailable');
         if (controller.signal.aborted) return;
-        setReleases(data.releases);
-        setErrors(data.errors || {});
+        setAllReleases(data.releases);
+        setStale(!!data.stale);
       } catch {
         if (controller.signal.aborted) return;
-        setReleases(emptyReleases());
-        setErrors(Object.fromEntries(PRODUCTS.map(product => [product, 'unavailable'])));
+        setAllReleases([]);
+        setStale(false);
+        setFailed(true);
       } finally { if (!controller.signal.aborted) setLoading(false); }
     })();
     return () => controller.abort();
-  }, [includePrereleases, attempt]);
-  useEffect(() => {
-    if (loading || !initialProduct || errors[initialProduct] || !initialVersion) return;
-    const match = releases[initialProduct].find(item => item.version.toLowerCase() === initialVersion.toLowerCase());
-    setMissingVersion(!match);
-    if (match) setSelected({ product: initialProduct, release: match });
-  }, [initialProduct, initialVersion, releases, loading, errors]);
+  }, [attempt]);
+  const linked = initialVersion ? allReleases.find(item => item.version.toLowerCase() === initialVersion.toLowerCase()) : undefined;
+  // Derived, so the warning disappears as soon as the link no longer names a version.
+  const missingVersion = !loading && !failed && !!initialVersion && !linked;
+  useEffect(() => { if (linked?.prerelease) setIncludePrereleases(true); }, [linked]);
+  const releases = useMemo(() => includePrereleases ? allReleases : allReleases.filter(item => !item.prerelease), [allReleases, includePrereleases]);
+  const closeNotes = useCallback(() => setNotes(null), []);
+  const legacyProduct = !!initialProduct && initialProduct !== 'visionagent';
   return <div className="page-shell">
-    <SeoHead title={downloadsPageText(zh).downloadsSoftwareReleases} description={downloadsPageText(zh).choosePublishedVisiongo} canonicalPath="/downloads" />
-    <SectionHeader as="h1" badge={navbarText(zh).downloads} title={downloadsPageText(zh).downloadAndStart} description={downloadsPageText(zh).noSignIn} />
-    <div className="mb-8 flex flex-wrap items-center justify-between gap-4"><label className="flex min-h-11 items-center gap-3 text-sm text-zinc-700 dark:text-zinc-300"><input type="checkbox" className="accent-emerald-600 dark:accent-emerald-400" checked={includePrereleases} onChange={event => setIncludePrereleases(event.target.checked)} />{downloadsPageText(zh).includePreviewReleases}</label><SiteLink href="/developers#quickstart" className="text-link">{downloadsPageText(zh).firstTimeRead}</SiteLink></div>
-    {initialProduct && !initialVersion && <p role="status" className="mb-6 text-sm text-zinc-600 dark:text-zinc-400">{downloadsPageText(zh).youAreLooking} {names[initialProduct]}。{downloadsPageText(zh).chooseItsPackage}</p>}
-    {missingVersion && <p role="alert" className="mb-6 rounded-xl border border-amber-500/40 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/5 dark:text-amber-300">{downloadsPageText(zh).theLinkedVersion}</p>}
-    <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">{PRODUCTS.map(product => <ReleaseCard key={product} productId={product} productName={names[product]} tagline={product === 'visionstudio' ? (downloadsPageText(zh).engineeringWorkspace) : product === 'visionruntime' ? (downloadsPageText(zh).localExecutionRuntime) : (downloadsPageText(zh).edgeGateway)} accentColor="#34d399" releases={releases[product]} loading={loading} error={errors[product]} onRetry={() => setAttempt(value => value + 1)} onOpenReleaseNotes={release => setSelected({ product, release })} />)}</div>
-    <section id="requirements" className="surface-card mt-10 space-y-4 p-6 sm:p-8"><h2 className="text-xl font-semibold text-zinc-950 dark:text-white">{downloadsPageText(zh).installationAndCompatibility}</h2><p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">{downloadsPageText(zh).supportedOperatingSystems}</p><p className="text-sm text-zinc-600 dark:text-zinc-400">{downloadsPageText(zh).connectivityRequirementsDepend}</p><div className="flex flex-wrap gap-5 text-sm"><SiteLink href="/developers#quickstart" className="text-link">{downloadsPageText(zh).installationAndFirst}</SiteLink><SiteLink href="/contact" className="text-link">{downloadsPageText(zh).askAboutVersion}</SiteLink></div></section>
+    <SeoHead title={text.downloadsSoftwareReleases} description={text.choosePublishedVisiongo} canonicalPath="/downloads" />
+    <SectionHeader as="h1" badge={navbarText(zh).downloads} title={text.downloadAndStart} description={text.noSignIn} />
+    <div className="mb-8 flex flex-wrap items-center justify-between gap-4"><label className="flex min-h-11 items-center gap-3 text-sm text-zinc-700 dark:text-zinc-300"><input type="checkbox" className="accent-emerald-600 dark:accent-emerald-400" checked={includePrereleases} onChange={event => setIncludePrereleases(event.target.checked)} />{text.includePreviewReleases}</label><SiteLink href="/developers#quickstart" className="text-link">{text.firstTimeRead}</SiteLink></div>
+    {legacyProduct && !initialVersion && <p role="status" className="mb-6 text-sm text-zinc-600 dark:text-zinc-400">{text.combinedPackage}</p>}
+    {missingVersion && <p role="alert" className="mb-6 rounded-xl border border-amber-500/40 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/5 dark:text-amber-300">{text.theLinkedVersion}</p>}
+    {stale && !loading && <p role="status" className="mb-6 text-sm text-zinc-600 dark:text-zinc-400">{text.staleList}</p>}
+    <div className="mx-auto max-w-3xl">
+      <ReleaseCard productName="VisionAgent" tagline={text.packageTagline} releases={releases} preferredVersion={linked?.version} loading={loading} error={failed} onRetry={() => setAttempt(value => value + 1)} onOpenReleaseNotes={setNotes} />
+    </div>
+    <section id="requirements" className="surface-card mt-10 space-y-4 p-6 sm:p-8"><h2 className="text-xl font-semibold text-zinc-950 dark:text-white">{text.installationAndCompatibility}</h2><p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">{text.supportedOperatingSystems}</p><p className="text-sm text-zinc-600 dark:text-zinc-400">{text.connectivityRequirementsDepend}</p><div className="flex flex-wrap gap-5 text-sm"><SiteLink href="/developers#quickstart" className="text-link">{text.installationAndFirst}</SiteLink><SiteLink href="/contact" className="text-link">{text.askAboutVersion}</SiteLink></div></section>
     <section id="faq" className="mt-10 space-y-5">
-      <h2 className="text-xl font-semibold text-zinc-950 dark:text-white">{downloadsPageText(zh).faqTitle}</h2>
+      <h2 className="text-xl font-semibold text-zinc-950 dark:text-white">{text.faqTitle}</h2>
       <div className="grid gap-4 md:grid-cols-2">
-        {downloadsPageText(zh).faqs.map(item => (
+        {text.faqs.map(item => (
           <div key={item.q} className="surface-card space-y-2 p-6">
             <h3 className="text-base font-medium text-zinc-950 dark:text-white">{item.q}</h3>
             <p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">{item.a}</p>
@@ -71,6 +78,6 @@ export function DownloadsPage({ initialProduct, initialVersion }: { initialProdu
         ))}
       </div>
     </section>
-    <ReleaseNotesModal isOpen={!!selected} onClose={() => setSelected(null)} productName={selected ? names[selected.product] : ''} release={selected?.release || null} allReleases={selected ? releases[selected.product] : []} onSelectRelease={release => setSelected(previous => previous ? { ...previous, release } : null)} />
+    <ReleaseNotesModal isOpen={!!notes} onClose={closeNotes} productName="VisionAgent" release={notes} allReleases={releases} onSelectRelease={setNotes} />
   </div>;
 }

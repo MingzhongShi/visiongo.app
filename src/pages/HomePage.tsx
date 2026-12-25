@@ -42,7 +42,7 @@ export function HomePage({ onNavigate, onOpenContact }: { onNavigate: (path: str
           </h1>
           <p className="lead max-w-2xl">{tx.designInspectionWorkflows}</p>
           <div className="flex flex-col gap-3 sm:flex-row">
-            <SiteLink href="/downloads/visionstudio" className="btn-primary">
+            <SiteLink href="/downloads" className="btn-primary">
               {tx.downloadVisionstudio}
               <ArrowRight className="h-4 w-4" />
             </SiteLink>

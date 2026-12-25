@@ -9,7 +9,7 @@ const { default: worker } = await vite.ssrLoadModule('/worker/index.ts');
 const auth = await vite.ssrLoadModule('/worker/auth.ts');
 const oauth = await vite.ssrLoadModule('/worker/githubOAuth.ts');
 const { dispatchInquiries, forwardInquiries } = await vite.ssrLoadModule('/worker/contacts.ts');
-const { GitHubReleaseProvider, GitHubDownloadProvider, inferPlatform, inferArch } = await vite.ssrLoadModule('/worker/github.ts');
+const { inferPlatform, inferArch, releaseCacheTtlMs, resetReleaseCache } = await vite.ssrLoadModule('/worker/github.ts');
 const databases = [];
 after(async () => { for (const db of databases) db.close(); await vite.close(); });
 function database() {
@@ -144,25 +144,61 @@ test('GitHub callback uses PKCE and establishes only a verified persisted identi
   });
   assert.equal(env.DB.sqlite.prepare('SELECT count(*) AS n FROM users').get().n, 1);
 });
-test('release and download providers never serve mock packages without credentials', async () => {
-  await assert.rejects(new GitHubReleaseProvider({}).getProductReleases('visionstudio'));
-  await assert.rejects(new GitHubDownloadProvider({}).getDownloadStream('visionstudio', '101'));
-  const response = await request('/api/releases'); assert.equal(response.status, 503); const data = await response.json();
-  assert.equal(Object.keys(data.errors).length, 3); assert.deepEqual(data.releases.visionstudio, []);
+const RELEASE_REPO = 'MingzhongShi/VisionAgent-Releases';
+const releaseAsset = (id, name, extra = {}) => ({ id, name, size: 100, content_type: 'application/octet-stream', browser_download_url: `https://github.com/${RELEASE_REPO}/releases/download/v6.2.0/${name}`, ...extra });
+const githubReleases = () => [
+  { tag_name: 'v6.3.0-rc1', name: 'Preview', body: '', published_at: '2026-12-25T00:00:00Z', prerelease: true, draft: false, assets: [releaseAsset(50, 'VisionAgent-Setup-6.3.0-cpu.exe')] },
+  { tag_name: 'v6.2.0', name: 'VisionAgent 6.2.0', body: '# Notes', published_at: '2026-12-24T00:00:00Z', prerelease: false, draft: false, assets: [
+    releaseAsset(41, 'VisionAgent-Setup-6.2.0-cpu.exe', { digest: `sha256:${'a'.repeat(64)}` }), releaseAsset(42, 'VisionAgent-Setup-6.2.0-cpu.exe.sha256'),
+    releaseAsset(43, 'VisionAgent-6.2.0-linux-x86_64-gpu.tar.gz'), releaseAsset(44, 'VisionAgent-inference-cuda12.6-trt10.6.0-linux-x86_64.tar.gz'),
+    releaseAsset(45, 'evil.exe', { browser_download_url: 'https://evil.example/evil.exe' }),
+  ] },
+  { tag_name: 'v6.4.0', name: 'Draft', body: '', published_at: null, prerelease: false, draft: true, assets: [] },
+];
+test('releases come from the public repository without a token, cached, with old product names answered', async () => {
+  resetReleaseCache();
+  let calls = 0;
+  await mockFetch(async (url, options) => {
+    calls++;
+    assert.equal(String(url), `https://api.github.com/repos/${RELEASE_REPO}/releases?per_page=30`);
+    assert.equal(options.headers.Authorization, undefined);
+    return Response.json(githubReleases(), { headers: { ETag: '"e1"' } });
+  }, async () => {
+    const response = await request('/api/releases'); assert.equal(response.status, 200); const data = await response.json();
+    assert.deepEqual(data.releases.map(release => release.version), ['v6.2.0']);
+    const [cpu, gpu, inference] = data.releases[0].assets; assert.equal(data.releases[0].assets.length, 3);
+    assert.deepEqual([cpu.kind, cpu.variant, cpu.platform, cpu.arch, cpu.digest, cpu.downloadUrl], ['package', 'cpu', 'windows', 'x64', `sha256:${'a'.repeat(64)}`, '/api/download/visionagent/41']);
+    assert.match(cpu.checksumUrl, /cpu\.exe\.sha256$/);
+    assert.deepEqual([gpu.variant, gpu.platform, inference.kind, inference.platform], ['gpu', 'linux', 'inference', 'linux']);
+    const previews = await (await request('/api/releases?includePrereleases=true')).json(); assert.equal(previews.releases.length, 2);
+    assert.equal((await request('/api/releases/visionstudio')).status, 200);
+    assert.equal((await request('/api/releases/visionagent')).status, 200);
+    assert.equal((await request('/api/releases/unknown')).status, 400);
+  });
+  assert.equal(calls, 1);
 });
-test('upstream failures are distinct from a successful empty release list', async () => {
-  await mockFetch(async () => new Response('{}', { status: 401 }), async () => {
-    await assert.rejects(new GitHubReleaseProvider({ GITHUB_RELEASE_TOKEN: 'token', GITHUB_ORG: 'test-failure' }).getProductReleases('visionstudio'));
+test('release cache TTL guards against bad settings; GitHub failures serve the last good copy', async () => {
+  assert.equal(releaseCacheTtlMs({ DOWNLOADS_CACHE_TTL_SEC: 'abc' }), 600000); assert.equal(releaseCacheTtlMs({}), 600000);
+  assert.equal(releaseCacheTtlMs({ DOWNLOADS_CACHE_TTL_SEC: '5' }), 60000); assert.equal(releaseCacheTtlMs({ DOWNLOADS_CACHE_TTL_SEC: '1200' }), 1200000);
+  resetReleaseCache();
+  const env = { ...environment(), DOWNLOADS_CACHE_TTL_SEC: 'not-a-number' };
+  await mockFetch(async () => new Response('{}', { status: 403 }), async () => {
+    const response = await request('/api/releases', undefined, env); assert.equal(response.status, 503); assert.equal((await response.json()).success, false);
   });
-  await mockFetch(async () => Response.json([]), async () => {
-    assert.deepEqual(await new GitHubReleaseProvider({ GITHUB_RELEASE_TOKEN: 'token', GITHUB_ORG: 'test-empty' }).getProductReleases('visionstudio'), []);
+  await mockFetch(async () => Response.json(githubReleases(), { headers: { ETag: '"e1"' } }), async () => {
+    assert.equal((await request('/api/releases', undefined, env)).status, 200);
   });
-});
-test('one unavailable product does not suppress published releases from another product', async () => {
-  const env = environment(); env.GITHUB_RELEASE_TOKEN = 'token'; env.GITHUB_ORG = 'test-partial';
-  await mockFetch(async url => String(url).includes('/VisionStudio/') ? Response.json([{ tag_name: 'v1.0', name: 'Release', published_at: '2026-10-14T00:00:00Z', prerelease: false, draft: false, assets: [{ id: 42, name: 'studio-linux-arm64.tar.gz', size: 100, content_type: 'application/gzip', digest: `sha256:${'a'.repeat(64)}` }] }]) : new Response('{}', { status: 503 }), async () => {
-    const response = await request('/api/releases', undefined, env); assert.equal(response.status, 200); const data = await response.json(); assert.equal(data.releases.visionstudio[0].assets[0].arch, 'arm64'); assert.equal(data.releases.visionstudio[0].assets[0].digest, `sha256:${'a'.repeat(64)}`); assert.ok(data.errors.visionruntime);
-  });
+  const realNow = Date.now;
+  try {
+    Date.now = () => realNow() + 11 * 60 * 1000;
+    await mockFetch(async () => new Response('{}', { status: 503 }), async () => {
+      const response = await request('/api/releases', undefined, env); assert.equal(response.status, 200); assert.equal((await response.json()).stale, true);
+    });
+    Date.now = () => realNow() + 13 * 60 * 1000;
+    await mockFetch(async (_url, options) => { assert.equal(options.headers['If-None-Match'], '"e1"'); return new Response(null, { status: 304 }); }, async () => {
+      const data = await (await request('/api/releases', undefined, env)).json(); assert.equal(data.stale, false); assert.equal(data.releases.length, 1);
+    });
+  } finally { Date.now = realNow; }
 });
 test('asset inference distinguishes Darwin and does not invent universal architecture', () => {
   assert.equal(inferPlatform('studio-darwin-arm64.tar.gz'), 'macos'); assert.equal(inferPlatform('studio-win-x64.zip'), 'windows'); assert.equal(inferArch('studio-linux.tar.gz'), 'unknown');
@@ -186,7 +222,7 @@ test('public snapshots, localized articles, download deep links and private rout
     const filename = `dist${pathname}`;
     return fs.existsSync(filename) && fs.statSync(filename).isFile() ? new Response(fs.readFileSync(filename), { headers: { 'Content-Type': 'text/html' } }) : new Response('Not found', { status: 404 });
   };
-  for (const pathname of ['/', '/zh', '/resources/getting-started', '/zh/resources/sdk-contracts', '/downloads/visionstudio/v1.0']) assert.equal((await request(pathname, undefined, env)).status, 200, pathname);
+  for (const pathname of ['/', '/zh', '/resources/getting-started', '/zh/resources/sdk-contracts', '/downloads/visionstudio/v1.0', '/downloads/visionagent/v6.2.0']) assert.equal((await request(pathname, undefined, env)).status, 200, pathname);
   const unknown = await request('/resources/unknown', undefined, env); assert.equal(unknown.status, 404); assert.match(unknown.headers.get('X-Robots-Tag'), /noindex/);
   for (const pathname of ['/my', '/account', '/auth/desktop']) { const response = await request(pathname, undefined, env); assert.equal(response.status, 200); assert.equal(response.headers.get('Cache-Control'), 'no-store'); assert.match(response.headers.get('X-Robots-Tag'), /noindex/); }
   const legacy = await request('/downloads?lang=zh', undefined, env); assert.equal(legacy.status, 301); assert.equal(legacy.headers.get('Location'), 'https://visiongo.app/zh/downloads');
@@ -211,16 +247,23 @@ test('Google verification requires the configured audience, verified email and f
     });
   }
 });
-test('anonymous downloads stream real bytes and provider failures are not mistaken for missing files', async () => {
-  const env = environment(); env.DB = undefined; env.GITHUB_RELEASE_TOKEN = 'token';
-  await mockFetch(async (_url, options) => options.headers.Accept === 'application/octet-stream' ? new Response('real-binary-content') : Response.json({ name: 'studio-linux-x64.tar.gz', content_type: 'application/gzip', size: 19 }), async () => {
-    const response = await request('/api/download/visionstudio/42', undefined, env); assert.equal(response.status, 200); assert.equal(await response.text(), 'real-binary-content'); assert.match(response.headers.get('Content-Disposition'), /studio-linux-x64/);
+test('downloads redirect to the public asset URL, validated against the cached list without a GitHub call per click', async () => {
+  resetReleaseCache();
+  const env = environment(); env.DB = undefined;
+  let calls = 0;
+  await mockFetch(async () => { calls++; return Response.json(githubReleases()); }, async () => {
+    const response = await request('/api/download/visionagent/41', undefined, env); assert.equal(response.status, 302);
+    assert.equal(response.headers.get('Location'), `https://github.com/${RELEASE_REPO}/releases/download/v6.2.0/VisionAgent-Setup-6.2.0-cpu.exe`);
+    assert.equal((await request('/api/download/visionstudio/43', undefined, env)).status, 302);
+    assert.equal((await request('/api/download/visionagent/45', undefined, env)).status, 404);
+    assert.equal((await request('/api/download/visionagent/999', undefined, env)).status, 404);
+    assert.equal((await request('/api/download/visionagent/abc', undefined, env)).status, 400);
+    assert.equal((await request('/api/download/other/41', undefined, env)).status, 400);
   });
+  assert.equal(calls, 1);
+  resetReleaseCache();
   await mockFetch(async () => new Response('{}', { status: 503 }), async () => {
-    assert.equal((await request('/api/download/visionstudio/42', undefined, env)).status, 503);
-  });
-  await mockFetch(async () => new Response('{}', { status: 404 }), async () => {
-    assert.equal((await request('/api/download/visionstudio/42', undefined, env)).status, 404);
+    assert.equal((await request('/api/download/visionagent/41', undefined, env)).status, 503);
   });
 });
 test('each edition redirects www and plain HTTP to its configured origin only', async () => {
@@ -415,7 +458,7 @@ test('session pages: me, logout, download history and URL normalization keep the
   assert.equal(wrongMethod.status, 404);
 });
 
-test('security headers, immutable asset caching, source map blocking, range downloads and admin inquiries', async () => {
+test('security headers, immutable asset caching, source map blocking and admin inquiries', async () => {
   const env = environment();
   env.ASSETS.fetch = async req => {
     const pathname = new URL(req.url).pathname;
@@ -431,22 +474,6 @@ test('security headers, immutable asset caching, source map blocking, range down
   assert.equal(home.status, 200);
   assert.match(home.headers.get('Content-Security-Policy') || '', /default-src 'self'/);
   assert.match(home.headers.get('Strict-Transport-Security') || '', /max-age=31536000/);
-
-  // Range download forwarding
-  env.GITHUB_RELEASE_TOKEN = 'token';
-  await mockFetch(async (_url, options) => {
-    if (options.headers.Accept === 'application/octet-stream') {
-      assert.equal(options.headers.Range, 'bytes=0-3');
-      return new Response('real', { status: 206, headers: { 'Content-Range': 'bytes 0-3/19', 'Content-Length': '4' } });
-    }
-    return Response.json({ name: 'studio-win-x64.exe', content_type: 'application/octet-stream', size: 19 });
-  }, async () => {
-    const partial = await request('/api/download/visionstudio/42', undefined, env, { Range: 'bytes=0-3' });
-    assert.equal(partial.status, 206);
-    assert.equal(partial.headers.get('Accept-Ranges'), 'bytes');
-    assert.equal(partial.headers.get('Content-Range'), 'bytes 0-3/19');
-    assert.equal(await partial.text(), 'real');
-  });
 
   // Admin inquiries endpoint requires super_admin
   await request('/api/contact', form(), env);

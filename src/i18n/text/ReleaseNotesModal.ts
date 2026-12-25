@@ -5,6 +5,7 @@ export const releaseNotesModalText = bilingual({
     releaseNotes: 'Release Notes',
     officialReleaseRepository: 'Official release repository',
     version: 'Version:',
+    preview: 'Preview',
     noReleaseNotes: 'No release notes provided for this build.',
     releasePackagesBinaries: 'Release Packages & Binaries',
     download: 'Download',
@@ -14,7 +15,8 @@ export const releaseNotesModalText = bilingual({
   zh: {
     releaseNotes: '发版日志',
     officialReleaseRepository: '来自官方发布仓库',
-    version: '版本切换:',
+    version: '版本：',
+    preview: '预览版',
     noReleaseNotes: '暂无详细发版说明。',
     releasePackagesBinaries: '本版本安装文件与包',
     download: '下载',
