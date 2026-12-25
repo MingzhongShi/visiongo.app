@@ -19,5 +19,6 @@ export function methodEnabled(env: Env, method: AuthMethod): boolean {
 }
 
 export function methodDisabledResponse(): Response {
-  return Response.json({ error: 'auth_method_disabled' }, { status: 404, headers: { 'Cache-Control': 'no-store' } });
+  return Response.json({ error: 'auth_method_disabled', code: 'AUTH_METHOD_DISABLED', message: 'auth_method_disabled' },
+                       { status: 404, headers: { 'Cache-Control': 'no-store' } });
 }

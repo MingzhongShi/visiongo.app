@@ -64,10 +64,6 @@ export function desktopTokenIssuer(env: Env): string {
  */
 export async function createDesktopAccessToken(env: Env, user: User, tenant: TenantSummary,
                                                aiDataAuthorized = false): Promise<DesktopAccessToken> {
-  if (!env.DESKTOP_TOKEN_PRIVATE_KEY) {
-    throw new Error('DESKTOP_TOKEN_PRIVATE_KEY is not configured');
-  }
-
   const now = Math.floor(Date.now() / 1000);
   const expiresIn = DESKTOP_TOKEN_LIFETIME_SECONDS;
   const payload = {
@@ -102,19 +98,11 @@ export const WEBSITE_SERVICE_ROLE = 'website_service';
  * signed with the same desktop-token key. No user can hold role website_service.
  */
 export async function createWebsiteServiceToken(env: Env): Promise<string> {
-  if (!env.DESKTOP_TOKEN_PRIVATE_KEY) throw new Error('DESKTOP_TOKEN_PRIVATE_KEY is not configured');
   const now = Math.floor(Date.now() / 1000);
-  const encoder = new TextEncoder();
-  const header = { alg: 'RS256', typ: 'JWT', kid: env.DESKTOP_TOKEN_KEY_ID || 'website-desktop-1' };
-  const payload = {
+  return signDesktopJws(env, {
     iss: desktopTokenIssuer(env), aud: DESKTOP_TOKEN_AUDIENCE, sub: 'website',
     tenant_id: WEBSITE_SERVICE_TENANT, role: WEBSITE_SERVICE_ROLE, iat: now, exp: now + 300, jti: crypto.randomUUID(),
-  };
-  const signingInput = `${base64Url(encoder.encode(JSON.stringify(header)))}.${base64Url(encoder.encode(JSON.stringify(payload)))}`;
-  const privateKey = await crypto.subtle.importKey('pkcs8', pemToBytes(env.DESKTOP_TOKEN_PRIVATE_KEY),
-                                                   { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
-  const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', privateKey, encoder.encode(signingInput));
-  return `${signingInput}.${base64Url(new Uint8Array(signature))}`;
+  });
 }
 
 /**

@@ -10,6 +10,7 @@ const auth = await vite.ssrLoadModule('/worker/auth.ts');
 const oauth = await vite.ssrLoadModule('/worker/githubOAuth.ts');
 const { dispatchInquiries, forwardInquiries } = await vite.ssrLoadModule('/worker/contacts.ts');
 const { inferPlatform, inferArch, releaseCacheTtlMs, resetReleaseCache } = await vite.ssrLoadModule('/worker/github.ts');
+const { usageUsers } = await vite.ssrLoadModule('/worker/cloudAccounts.ts');
 const databases = [];
 after(async () => { for (const db of databases) db.close(); await vite.close(); });
 function database() {
@@ -583,4 +584,94 @@ test('contact inquiries are limited per address as well as per email; session po
   }
   // Same-site posts (the /auth/desktop page for VisionStudio) pass the guard.
   assert.equal((await request('/api/auth/desktop-code', {}, env, { Origin: 'https://visiongo.app' })).status, 401);
+});
+
+test('hashed assets are cached for a year even when the asset store says otherwise; the CSP allows the Cloudflare beacon', async () => {
+  const env = environment();
+  env.ASSETS.fetch = async req => {
+    const pathname = new URL(req.url).pathname;
+    if (pathname === '/assets/index-abc123.js') return new Response('1', { headers: { 'Content-Type': 'application/javascript', 'Cache-Control': 'public, max-age=0, must-revalidate' } });
+    if (pathname === '/404.html') return new Response('<html></html>', { headers: { 'Content-Type': 'text/html' } });
+    return new Response('Not found', { status: 404 });
+  };
+  const asset = await request('/assets/index-abc123.js', undefined, env);
+  assert.equal(asset.headers.get('Cache-Control'), 'public, max-age=31536000, immutable');
+  const page = await request('/no-such-page', undefined, env);
+  const csp = page.headers.get('Content-Security-Policy');
+  assert.match(csp, /script-src [^;]*https:\/\/static\.cloudflareinsights\.com/);
+  assert.match(csp, /connect-src [^;]*https:\/\/cloudflareinsights\.com/);
+});
+
+test('usage names are read in chunks below the D1 limit of 100 bound parameters', async () => {
+  const env = environment();
+  const insert = env.DB.sqlite.prepare("INSERT INTO users (id, tenant_id, role, google_sub, email, display_name, created_at, last_login_at) VALUES (?, ?, 'member', ?, ?, ?, '2026-01-01', '2026-01-01')");
+  const ids = [];
+  for (let index = 0; index < 250; index++) { ids.push(`u${index}`); insert.run(`u${index}`, `t${index}`, `g${index}`, `u${index}@example.com`, `用户${index}`); }
+  const prepare = env.DB.prepare;
+  const bound = [];
+  env.DB.prepare = sql => { const statement = prepare(sql); const bind = statement.bind; statement.bind = (...values) => { bound.push(values.length); return bind(...values); }; return statement; };
+  const users = await usageUsers(env, [...ids, 'u0', 'missing']);
+  assert.equal(Object.keys(users).length, 250);
+  assert.equal(users.u249.name, '用户249');
+  assert.ok(bound.length >= 3 && bound.every(count => count <= 90), JSON.stringify(bound));
+});
+
+test('auth errors carry a stable code beside the text', async () => {
+  const env = environment();
+  const codeOfAnswer = async response => [response.status, (await response.json()).code];
+  await auth.saveVerificationCode(env, 'codes@example.com', '123456');
+  assert.deepEqual(await codeOfAnswer(await request('/api/auth/email/register', { email: 'codes@example.com', code: '123456', password: 'short' }, env)), [400, 'WEAK_PASSWORD']);
+  assert.deepEqual(await codeOfAnswer(await request('/api/auth/email/register', { email: 'codes@example.com', code: '000000', password: 'password-1' }, env)), [400, 'CODE_INVALID']);
+  assert.equal((await request('/api/auth/email/register', { email: 'codes@example.com', code: '123456', password: 'password-1' }, env)).status, 200);
+  await auth.saveVerificationCode(env, 'codes@example.com', '222222');
+  assert.deepEqual(await codeOfAnswer(await request('/api/auth/email/register', { email: 'codes@example.com', code: '222222', password: 'password-1' }, env)), [400, 'EMAIL_TAKEN']);
+  assert.deepEqual(await codeOfAnswer(await request('/api/auth/email/login', { email: 'codes@example.com', password: 'wrong-pass-1' }, env)), [401, 'INVALID_CREDENTIALS']);
+  assert.deepEqual(await codeOfAnswer(await request('/api/auth/email/login', { email: 'codes@example.com' }, env)), [400, 'FIELDS_REQUIRED']);
+  await auth.saveVerificationCode(env, 'old@example.com', '333333', 'reset', -1000);
+  const expired = await request('/api/auth/email/reset-password', { email: 'old@example.com', code: '333333', password: 'password-2' }, env);
+  const body = await expired.json();
+  assert.deepEqual([expired.status, body.code, body.error], [400, 'CODE_EXPIRED', '验证码错误或已过期，请重新获取']);
+  let last;
+  for (let index = 0; index < 11; index++) last = await request('/api/auth/email/login', { email: 'codes@example.com', password: 'wrong-pass-1' }, env);
+  assert.deepEqual(await codeOfAnswer(last), [429, 'RATE_LIMITED']);
+  assert.deepEqual(await codeOfAnswer(await request('/api/contact', form(), env, { Origin: 'https://evil.example' })), [403, 'ORIGIN_INVALID']);
+});
+
+test('reading organizations writes nothing; sign-in creates the personal organization', async () => {
+  const env = environment();
+  await auth.saveVerificationCode(env, 'reader@example.com', '123456');
+  const registration = await request('/api/auth/email/register', { email: 'reader@example.com', code: '123456', password: 'password-1' }, env);
+  const cookie = sessionOf(registration);
+  const before = env.DB.sqlite.prepare('SELECT total_changes() AS n').get().n;
+  const listing = await (await request('/api/orgs', undefined, env, { Cookie: cookie })).json();
+  assert.equal(env.DB.sqlite.prepare('SELECT total_changes() AS n').get().n, before);
+  assert.deepEqual(listing.tenants.map(item => item.type), ['personal']);
+  assert.equal(listing.current_tenant_id, listing.tenants[0].tenant_id);
+});
+
+test('the scheduled cleanup drops old refresh tokens and runs every job even when one fails', async () => {
+  const env = environment();
+  const day = 24 * 3600 * 1000;
+  const at = offset => new Date(Date.now() + offset).toISOString();
+  const insert = env.DB.sqlite.prepare('INSERT INTO desktop_refresh_tokens (jti, family_id, user_id, tenant_id, created_at, expires_at, used_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  insert.run('expired', 'f0', 'u', 't', at(-40 * day), at(-2 * day), null);
+  insert.run('first', 'f1', 'u', 't', at(-5 * day), at(25 * day), at(-5 * day));
+  insert.run('middle', 'f1', 'u', 't', at(-4 * day), at(26 * day), at(-4 * day));
+  insert.run('recent', 'f1', 'u', 't', at(-60000), at(30 * day), at(-1000));
+  insert.run('live', 'f1', 'u', 't', at(-1000), at(30 * day), null);
+  // A long sign-in: its first token expired long ago but records when the computer signed in.
+  insert.run('signin', 'f2', 'u', 't', at(-60 * day), at(-30 * day), at(-59 * day));
+  insert.run('stale', 'f2', 'u', 't', at(-59 * day), at(-29 * day), at(-58 * day));
+  insert.run('current', 'f2', 'u', 't', at(-2 * day), at(28 * day), null);
+  env.DB.sqlite.exec('DROP TABLE github_oauth_states');  // the first job fails
+  const pending = [];
+  await worker.scheduled({}, env, { waitUntil(task) { pending.push(task); } });
+  await Promise.all(pending);
+  assert.deepEqual(env.DB.sqlite.prepare('SELECT jti FROM desktop_refresh_tokens ORDER BY created_at').all().map(row => row.jti), ['signin', 'first', 'middle', 'current', 'recent', 'live']);
+});
+
+test('Google verification gives up after a timeout', async () => {
+  let signal;
+  await mockFetch(async (_url, options) => { signal = options?.signal; return Response.json({}); }, () => auth.verifyGoogleIdToken('credential', 'client'));
+  assert.ok(signal instanceof AbortSignal);
 });

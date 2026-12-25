@@ -11,7 +11,7 @@
  */
 
 import type { Env, User } from './types';
-import { allowRequest, json, requireDatabase } from './reliability';
+import { allowRequest, errorJson, json, requireDatabase } from './reliability';
 import {
   createSessionCookie,
   equalStrings,
@@ -97,16 +97,16 @@ export async function handleAccountApi(request: Request, env: Env, url: URL): Pr
   const current = typeof body.current_password === 'string' ? body.current_password : '';
   const next = typeof body.new_password === 'string' ? body.new_password : '';
   const weak = passwordPolicyError(next);
-  if (weak) return json({ error: weak }, 400);
-  if (!await allowRequest(env, 'account-password', user.id, 10, 600)) return json({ error: '尝试次数过多，请稍后重试' }, 429);
+  if (weak) return errorJson('WEAK_PASSWORD', weak, 400);
+  if (!await allowRequest(env, 'account-password', user.id, 10, 600)) return errorJson('RATE_LIMITED', '尝试次数过多，请稍后重试', 429);
 
   const record = await passwordOf(env, user.id);
   if (!record) return json({ error: 'Unauthorized' }, 401);
   if (record.password_hash && record.password_salt) {
     const computed = await hashPassword(current, record.password_salt, record.password_iterations || LEGACY_PASSWORD_ITERATIONS);
-    if (!equalStrings(computed, record.password_hash)) return json({ error: '当前密码不正确' }, 400);
+    if (!equalStrings(computed, record.password_hash)) return errorJson('CURRENT_PASSWORD_WRONG', '当前密码不正确', 400);
   } else if (Date.now() - session.signedInAt > FRESH_SIGN_IN_MS) {
-    return json({ error: '为安全起见，请退出后重新登录，再设置密码' }, 401);
+    return errorJson('REAUTH_REQUIRED', '为安全起见，请退出后重新登录，再设置密码', 401);
   }
 
   const salt = generateSalt();
@@ -160,11 +160,11 @@ export async function handleAdminUsersApi(request: Request, env: Env, url: URL):
   if (!methodEnabled(env, 'email')) return json({ error: '本站未开启邮箱密码登录，不能在这里创建账号或设置密码' }, 400);
   const body = await readBody(request);
   const email = text(body.email).toLowerCase();
-  if (!EMAIL.test(email) || email.length > 254) return json({ error: '请输入有效的邮箱地址' }, 400);
+  if (!EMAIL.test(email) || email.length > 254) return errorJson('EMAIL_INVALID', '请输入有效的邮箱地址', 400);
   const existing = await getUserByEmail(env, email);
 
   if (url.pathname === '/api/admin/users') {
-    if (existing) return json({ error: '该邮箱已有账号，可以为它重置密码' }, 409);
+    if (existing) return errorJson('EMAIL_TAKEN', '该邮箱已有账号，可以为它重置密码', 409);
     const password = temporaryPassword();
     const created = await registerUserWithEmail(env, email, password, text(body.display_name).slice(0, 128));
     if (!created.user) return json({ error: created.error || '创建失败' }, 400);
