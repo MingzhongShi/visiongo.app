@@ -69,7 +69,7 @@ try {
   assert.equal(submissions.length, 2); assert.equal(submissions[0].submissionId, submissions[1].submissionId);
   await page.goto(`${siteUrl}/zh/unknown`); await page.getByRole('heading', { name: '页面不存在' }).waitFor();
   await page.goto(`${siteUrl}/`); await page.getByRole('heading', { level: 1 }).waitFor();
-  await page.getByTitle('Switch Language / 切换语言').click(); await page.getByRole('button', { name: '简体中文' }).click();
+  await page.getByTitle(/Switch language/).click(); await page.getByRole('menuitemradio', { name: /简体中文/ }).click();
   await page.getByRole('heading', { level: 1, name: /构建、调试并部署/ }).waitFor(); assert.equal(new URL(page.url()).pathname, '/zh');
   await page.goBack(); await page.getByRole('heading', { level: 1, name: /Build, debug and deploy/ }).waitFor();
   // Skip link moves focus into <main>, also when used twice; client navigation focuses the new page's heading.
