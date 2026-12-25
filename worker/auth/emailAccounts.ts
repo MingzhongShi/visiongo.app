@@ -3,6 +3,8 @@ import { requireDatabase } from '../reliability';
 import { equalStrings, generateSalt, hashPassword, LEGACY_PASSWORD_ITERATIONS, PASSWORD_ITERATIONS } from './passwords';
 import { getUserByEmail } from './users';
 
+export const DISPLAY_NAME_MAX = 128;
+
 /**
  * Registers a new user via verified email and password.
  */
@@ -24,7 +26,8 @@ export async function registerUserWithEmail(
   const now = new Date().toISOString();
   const newUserId = `vg_usr_${crypto.randomUUID().slice(0, 12)}`;
   const tenantId = `vg_tenant_${crypto.randomUUID().slice(0, 12)}`;
-  const finalDisplayName = displayName?.trim() || normalizedEmail.split('@')[0];
+  // At most 128 characters (code points), as an administrator-created account.
+  const finalDisplayName = Array.from(displayName?.trim() || normalizedEmail.split('@')[0]).slice(0, DISPLAY_NAME_MAX).join('');
 
   const newUser: User & { passwordHash: string; passwordSalt: string } = {
     id: newUserId,

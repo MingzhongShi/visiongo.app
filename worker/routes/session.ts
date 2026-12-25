@@ -1,6 +1,7 @@
 import type { Env, User } from '../types';
 import { getSessionUser } from '../auth';
 import { authMethods, methodEnabled } from '../authMethods';
+import { requireDatabase } from '../reliability';
 
 /** A private IPv4 address (10/8, 172.16/12, 192.168/16): an admin panel opened over the company VPN. */
 function privateIPv4(host: string): boolean {
@@ -26,6 +27,12 @@ function portalRedirectUris(env: Env): string[] {
         return false;
       }
     });
+}
+
+/** Where /auth/desktop may return an authorization code: VisionStudio's loopback listener or a listed admin panel. */
+export function allowedRedirectUri(env: Env, redirectUri: string): boolean {
+  return /^http:\/\/(127\.0\.0\.1|localhost):\d{4,5}\/visionxr\/login$/.test(redirectUri)
+    || portalRedirectUris(env).includes(redirectUri);
 }
 
 /** The user as the website's pages see it. */
@@ -62,6 +69,12 @@ export async function handleSessionApi(request: Request, env: Env, url: URL): Pr
   }
 
   if (url.pathname === '/api/auth/logout' && request.method === 'POST') {
+    // Cookies are stateless: bumping the session version voids this cookie even if a copy of it exists
+    // (every browser of the account is signed out; desktop sign-ins are separate and stay).
+    const user = await getSessionUser(env, request.headers.get('Cookie'));
+    if (user) {
+      await requireDatabase(env).prepare('UPDATE users SET session_version = COALESCE(session_version, 0) + 1 WHERE id = ?').bind(user.id).run();
+    }
     return new Response(JSON.stringify({ success: true }), {
       status: 200,
       headers: { 'Content-Type': 'application/json', 'Set-Cookie': 'vg_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0' },

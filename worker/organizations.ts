@@ -7,8 +7,9 @@
  *
  * - Every user has a personal organization (users.tenant_id) that they administer.
  * - Enterprise organizations are created by a platform administrator.
- * - Members are added by email: an existing account joins at once, any other email
- *   joins when it signs up or signs in with that verified email.
+ * - Members are invited by email. An email without an account joins when it signs up or
+ *   signs in with that verified email; an existing account is asked and joins only when
+ *   its owner accepts (the invitation row then already names the account in user_id).
  */
 
 import type { Env, TenantSummary, User } from './types';
@@ -61,14 +62,15 @@ export async function ensurePersonalOrganization(env: Env, user: User): Promise<
 }
 
 /**
- * Activates pending invitations for the user's email. Every sign-in method
- * accepts only provider-verified or code-verified emails, so the email proves
- * ownership of the invitation.
+ * Activates the invitations that were sent to the user's email before it had an account
+ * (user_id still empty): signing up with the invited email is the acceptance. Every sign-in
+ * method accepts only provider-verified or code-verified emails, so the email proves
+ * ownership of the invitation. Invitations to an existing account wait for acceptInvitation.
  */
 async function acceptInvitations(env: Env, user: User): Promise<void> {
   const timestamp = now();
   const { results } = await requireDatabase(env).prepare(
-    "UPDATE organization_members SET user_id = ?, status = 'active', joined_at = ?, updated_at = ? WHERE email = ? AND status = 'invited' RETURNING org_id"
+    "UPDATE organization_members SET user_id = ?, status = 'active', joined_at = ?, updated_at = ? WHERE email = ? AND status = 'invited' AND user_id IS NULL RETURNING org_id"
   ).bind(user.id, timestamp, timestamp, user.email.toLowerCase()).all<{ org_id: string }>();
   const joined = results?.[0]?.org_id;
   if (joined) await preferOrganization(env, user.id, joined);
@@ -84,6 +86,43 @@ async function preferOrganization(env: Env, userId: string, orgId: string): Prom
     `UPDATE users SET last_tenant_id = ? WHERE id = ? AND (last_tenant_id IS NULL OR last_tenant_id = tenant_id
        OR last_tenant_id NOT IN (SELECT id FROM organizations WHERE type = 'enterprise'))`
   ).bind(orgId, userId).run();
+}
+
+export interface PendingInvitation {
+  org_id: string;
+  name: string;
+  role: MemberRole;
+  invited_at: string;
+}
+
+/** Invitations of active organizations waiting for this user's answer. */
+async function pendingInvitations(env: Env, user: User): Promise<PendingInvitation[]> {
+  const { results } = await requireDatabase(env).prepare(
+    `SELECT o.id AS org_id, o.name, m.role, m.created_at AS invited_at FROM organization_members m
+     JOIN organizations o ON o.id = m.org_id
+     WHERE m.email = ? AND m.status = 'invited' AND (m.user_id IS NULL OR m.user_id = ?) AND o.status = 'active'
+     ORDER BY m.created_at`
+  ).bind(user.email.toLowerCase(), user.id).all<PendingInvitation>();
+  return results || [];
+}
+
+/**
+ * POST /api/orgs/invitations/accept|decline {org_id}: the invited user answers. Accepting makes the
+ * organization the default of the next desktop sign-in (as joining by sign-up does).
+ */
+async function answerInvitation(env: Env, user: User, accept: boolean, orgId: string): Promise<Response> {
+  if (!orgId) return json({ error: 'org_id is required' }, 400);
+  const timestamp = now();
+  const answered = await requireDatabase(env).prepare(
+    `UPDATE organization_members SET user_id = ?, status = ?, joined_at = ?, updated_at = ?
+     WHERE org_id = ? AND email = ? AND status = 'invited' AND (user_id IS NULL OR user_id = ?)
+       AND org_id IN (SELECT id FROM organizations WHERE status = 'active') RETURNING role`
+  ).bind(user.id, accept ? 'active' : 'removed', accept ? timestamp : null, timestamp, orgId, user.email.toLowerCase(), user.id)
+    .first<{ role: MemberRole }>();
+  if (!answered) return json({ error: 'Invitation not found' }, 404);
+  if (accept) await preferOrganization(env, user.id, orgId);
+  await recordEvent(env, orgId, user.id, accept ? 'member.joined' : 'member.declined', user.email.toLowerCase(), answered.role);
+  return json({ member: { org_id: orgId, email: user.email.toLowerCase(), role: answered.role, status: accept ? 'active' : 'removed' } });
 }
 
 /** Active organizations the user may act in; the personal organization comes first. */
@@ -179,12 +218,12 @@ export async function isActiveAdmin(env: Env, orgId: string, userId: string): Pr
   return !!row;
 }
 
-async function activeAdminCount(env: Env, orgId: string): Promise<number> {
-  const row = await requireDatabase(env).prepare(
-    "SELECT count(*) AS n FROM organization_members WHERE org_id = ? AND status = 'active' AND role = 'admin'"
-  ).bind(orgId).first<{ n: number }>();
-  return row?.n ?? 0;
-}
+/**
+ * SQL condition that keeps at least one active administrator: the row is not an active administrator,
+ * or another one remains. Part of the same UPDATE, so two concurrent demotions cannot both pass.
+ */
+const KEEPS_AN_ADMIN = `(role <> 'admin' OR status <> 'active'
+  OR (SELECT count(*) FROM organization_members a WHERE a.org_id = organization_members.org_id AND a.status = 'active' AND a.role = 'admin') > 1)`;
 
 async function accountIdByEmail(env: Env, email: string): Promise<string | null> {
   const row = await requireDatabase(env).prepare('SELECT id FROM users WHERE LOWER(email) = ? ORDER BY created_at, id LIMIT 1')
@@ -214,9 +253,15 @@ export async function handleOrganizationApi(request: Request, env: Env, url: URL
   const credits = await handleCloudAccountApi(request, env, url, user);
   if (credits) return credits;
 
+  if (url.pathname === '/api/orgs/invitations/accept' || url.pathname === '/api/orgs/invitations/decline') {
+    if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+    return answerInvitation(env, user, url.pathname.endsWith('/accept'), text((await readBody(request)).org_id));
+  }
+
   if (url.pathname === '/api/orgs' && request.method === 'GET') {
     const tenants = await listTenants(env, user);
     const resolved = await resolveTenant(env, user);
+    const invitations = await pendingInvitations(env, user);
     let organizations: OrganizationRow[] | undefined;
     if (platformAdmin) {
       const { results } = await requireDatabase(env).prepare(
@@ -226,7 +271,7 @@ export async function handleOrganizationApi(request: Request, env: Env, url: URL
       ).all<OrganizationRow>();
       organizations = results || [];
     }
-    return json({ tenants, current_tenant_id: resolved?.tenant.tenant_id ?? null,
+    return json({ tenants, current_tenant_id: resolved?.tenant.tenant_id ?? null, invitations,
                   is_platform_admin: platformAdmin, organizations, credits_available: cloudApiUrl(env) !== null,
                   // Where platform administrators open VisionCloud accounts and add credits.
                   cloud_admin_url: platformAdmin && cloudApiUrl(env) ? `${cloudApiUrl(env)}/v1/admin` : null });
@@ -243,14 +288,16 @@ export async function handleOrganizationApi(request: Request, env: Env, url: URL
     const db = requireDatabase(env);
     const id = `org_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
     const timestamp = now();
+    // The platform administrator naming themselves joins at once; anyone else is invited and accepts.
     const account = await accountIdByEmail(env, adminEmail);
+    const self = account === user.id;
     await db.batch([
       db.prepare("INSERT INTO organizations (id, name, type, status, created_by, created_at) VALUES (?, ?, 'enterprise', 'active', ?, ?)")
         .bind(id, name, user.id, timestamp),
       db.prepare("INSERT INTO organization_members (org_id, email, user_id, role, status, invited_by, created_at, joined_at, updated_at) VALUES (?, ?, ?, 'admin', ?, ?, ?, ?, ?)")
-        .bind(id, adminEmail, account, account ? 'active' : 'invited', user.id, timestamp, account ? timestamp : null, timestamp),
+        .bind(id, adminEmail, account, self ? 'active' : 'invited', user.id, timestamp, self ? timestamp : null, timestamp),
     ]);
-    if (account) await preferOrganization(env, account, id);
+    if (self) await preferOrganization(env, user.id, id);
     await recordEvent(env, id, user.id, 'organization.created', adminEmail, name);
     return json({ organization: { id, name, type: 'enterprise', status: 'active' } }, 201);
   }
@@ -262,6 +309,10 @@ export async function handleOrganizationApi(request: Request, env: Env, url: URL
   if (!organization) return json({ error: 'Organization not found' }, 404);
   const admin = platformAdmin || await isActiveAdmin(env, orgId, user.id);
   if (!admin) return json({ error: 'Organization administrator required' }, 403);
+  // A suspended organization is read-only for its own administrators; platform administrators still manage it.
+  if (organization.status === 'suspended' && !platformAdmin && request.method !== 'GET') {
+    return json({ error: 'The organization is suspended' }, 403);
+  }
   const db = requireDatabase(env);
 
   if (action === 'members' && request.method === 'GET') {
@@ -318,41 +369,41 @@ export async function handleOrganizationApi(request: Request, env: Env, url: URL
     const role = parseRole(body.role ?? 'member');
     if (!role) return json({ error: 'role must be admin or member' }, 400);
     if (existing && existing.status !== 'removed') return json({ error: '该邮箱已经是成员或已被邀请' }, 409);
-    // An email that already has an account joins at once (it would on its next sign-in anyway).
+    // Always an invitation. For an existing account it names the account (user_id) and waits for the
+    // owner to accept on the account page; nobody else changes which organization they work in.
     const account = await accountIdByEmail(env, email);
-    const status: MemberStatus = account ? 'active' : 'invited';
+    const status: MemberStatus = 'invited';
     await db.prepare(
       `INSERT INTO organization_members (org_id, email, user_id, role, status, invited_by, created_at, joined_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)
        ON CONFLICT(org_id, email) DO UPDATE SET user_id = excluded.user_id, role = excluded.role, status = excluded.status,
-         invited_by = excluded.invited_by, joined_at = excluded.joined_at, updated_at = excluded.updated_at`
-    ).bind(orgId, email, account, role, status, user.id, timestamp, account ? timestamp : null, timestamp).run();
-    if (account) await preferOrganization(env, account, orgId);
-    await recordEvent(env, orgId, user.id, account ? 'member.added' : 'member.invited', email, role);
-    return json({ member: { email, role, status } }, 201);
+         invited_by = excluded.invited_by, created_at = excluded.created_at, joined_at = NULL, updated_at = excluded.updated_at`
+    ).bind(orgId, email, account, role, status, user.id, timestamp, timestamp).run();
+    await recordEvent(env, orgId, user.id, 'member.invited', email, role);
+    return json({ member: { email, role, status, has_account: !!account } }, 201);
   }
 
   if (!existing || existing.status === 'removed') return json({ error: 'Member not found' }, 404);
-  const losesAdmin = existing.role === 'admin' && existing.status === 'active';
+  const lastAdmin = () => json({ error: 'An organization needs at least one active administrator' }, 409);
 
   if (action === 'members/role') {
     const role = parseRole(body.role);
     if (!role) return json({ error: 'role must be admin or member' }, 400);
-    if (losesAdmin && role === 'member' && await activeAdminCount(env, orgId) <= 1) {
-      return json({ error: 'An organization needs at least one active administrator' }, 409);
-    }
-    await db.prepare('UPDATE organization_members SET role = ?, updated_at = ? WHERE org_id = ? AND email = ?')
-      .bind(role, timestamp, orgId, email).run();
+    const changed = await db.prepare(
+      `UPDATE organization_members SET role = ?, updated_at = ? WHERE org_id = ? AND email = ? AND status <> 'removed'
+         AND (? = 'admin' OR ${KEEPS_AN_ADMIN})`
+    ).bind(role, timestamp, orgId, email, role).run();
+    if (!changed.meta.changes) return lastAdmin();
     await recordEvent(env, orgId, user.id, 'member.role_changed', email, `${existing.role}->${role}`);
     return json({ member: { email, role, status: existing.status } });
   }
 
   // members/remove
-  if (losesAdmin && await activeAdminCount(env, orgId) <= 1) {
-    return json({ error: 'An organization needs at least one active administrator' }, 409);
-  }
-  await db.prepare("UPDATE organization_members SET status = 'removed', updated_at = ? WHERE org_id = ? AND email = ?")
-    .bind(timestamp, orgId, email).run();
+  const removed = await db.prepare(
+    `UPDATE organization_members SET status = 'removed', updated_at = ? WHERE org_id = ? AND email = ? AND status <> 'removed'
+       AND ${KEEPS_AN_ADMIN}`
+  ).bind(timestamp, orgId, email).run();
+  if (!removed.meta.changes) return lastAdmin();
   await recordEvent(env, orgId, user.id, 'member.removed', email);
   return json({ member: { email, status: 'removed' } });
 }

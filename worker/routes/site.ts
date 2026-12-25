@@ -3,6 +3,9 @@ import { allowRequest, json } from '../reliability';
 import { isPublicPath, localizedPath, stripLocalePath } from '../../shared/routing';
 
 const BROWSER_WRITE_PREFIXES = ['/api/auth/email/', '/api/auth/offline-', '/api/orgs/', '/api/admin/', '/api/account/'];
+// Browser-only session endpoints: same-site Origin required, no extra rate limit (Google sign-in,
+// sign-out, and the code the /auth/desktop page fetches for VisionStudio or the Cloud admin panel).
+const BROWSER_ORIGIN_ONLY = new Set(['/api/auth/desktop-code', '/api/auth/google', '/api/auth/logout']);
 const STATIC_ASSET = /\.(svg|png|jpg|jpeg|gif|ico|webp|woff|woff2|ttf|css|js|json|txt|xml)$/i;
 const APP_PAGES = new Set(['/my', '/account', '/auth/desktop']);
 const CONTENT_SECURITY_POLICY = [
@@ -22,9 +25,12 @@ const CONTENT_SECURITY_POLICY = [
 /** Browser writes must originate from this site and are rate limited; desktop token contracts are unchanged. */
 export async function guardBrowserWrite(request: Request, env: Env, url: URL): Promise<Response | null> {
   const path = url.pathname;
-  if (request.method !== 'POST' || !(path === '/api/contact' || path === '/api/orgs' || BROWSER_WRITE_PREFIXES.some(prefix => path.startsWith(prefix)))) return null;
+  if (request.method !== 'POST') return null;
+  const originOnly = BROWSER_ORIGIN_ONLY.has(path);
+  if (!originOnly && !(path === '/api/contact' || path === '/api/orgs' || BROWSER_WRITE_PREFIXES.some(prefix => path.startsWith(prefix)))) return null;
   const origin = request.headers.get('Origin');
   if (origin && origin !== url.origin) return json({ error: 'Invalid request origin.' }, 403);
+  if (originOnly) return null;
   const address = request.headers.get('CF-Connecting-IP');
   if (address && !await allowRequest(env, 'website-write', address, 30, 600)) return json({ error: 'Too many requests. Please retry later.' }, 429);
   return null;
@@ -38,7 +44,8 @@ export function canonicalRedirect(request: Request, env: Env, url: URL): Respons
   if (env.PUBLIC_ORIGIN) {
     const canonical = new URL(env.PUBLIC_ORIGIN);
     if (hostname === `www.${canonical.hostname}` || (hostname === canonical.hostname && forwardedProto !== canonical.protocol.slice(0, -1))) {
-      return Response.redirect(new URL(`${url.pathname}${url.search}`, canonical.origin).toString(), 301);
+      // A path such as //example.com must stay a path on this site, never become a protocol-relative URL.
+      return Response.redirect(`${canonical.origin}/${url.pathname.replace(/^\/+/, '')}${url.search}`, 301);
     }
   }
   // Internal worker/SPA fetches of /index.html are served as they are.

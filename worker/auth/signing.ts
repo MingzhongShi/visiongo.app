@@ -39,8 +39,9 @@ export async function verifyHmacSha256(token: string, secretKey: string): Promis
     const isValid = await crypto.subtle.verify('HMAC', cryptoKey, sigBytes, encoder.encode(payloadB64));
     if (!isValid) return null;
 
-    const decoded = atob(payloadB64.replace(/-/g, '+').replace(/_/g, '/'));
-    return decoded;
+    // The payload is UTF-8 (signHmacSha256); earlier tokens were ASCII-only and decode the same.
+    const binary = atob(payloadB64.replace(/-/g, '+').replace(/_/g, '/'));
+    return new TextDecoder().decode(Uint8Array.from(binary, char => char.charCodeAt(0)));
   } catch {
     return null;
   }

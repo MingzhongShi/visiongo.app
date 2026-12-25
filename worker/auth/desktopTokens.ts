@@ -157,12 +157,18 @@ export interface DesktopAuthCodePayload {
   type: 'desktop_auth_code';
   userId: string;
   codeChallenge: string;
+  /** Always S256; codes of older pages may still say plain and are refused. */
   codeChallengeMethod: 'S256' | 'plain';
   /** Organization chosen on the authorization page; absent for older pages. */
   tenantId?: string;
+  /** redirect_uri the page returns the code to, when the page sent it; compared at redemption. */
+  redirectUri?: string;
   exp: number; // Unix ms
   jti: string;
 }
+
+/** RFC 7636: an S256 challenge is base64url without padding; 43 characters for SHA-256, at most 128. */
+export const PKCE_CHALLENGE = /^[A-Za-z0-9_-]{43,128}$/;
 
 export const DESKTOP_REFRESH_TOKEN_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
@@ -178,17 +184,18 @@ export interface DesktopRefreshTokenPayload {
 export async function createDesktopAuthCode(
   user: User,
   codeChallenge: string,
-  codeChallengeMethod: 'S256' | 'plain' = 'S256',
   secretKey?: string,
-  tenantId?: string
+  tenantId?: string,
+  redirectUri?: string
 ): Promise<string> {
   if (!secretKey) throw new Error('SESSION_SECRET is not configured');
   const payload: DesktopAuthCodePayload = {
     type: 'desktop_auth_code',
     userId: user.id,
     codeChallenge,
-    codeChallengeMethod,
+    codeChallengeMethod: 'S256',
     tenantId,
+    redirectUri,
     exp: Date.now() + 5 * 60 * 1000, // 5 minutes lifetime
     jti: crypto.randomUUID(),
   };
@@ -197,6 +204,7 @@ export async function createDesktopAuthCode(
   return `vg_ac_${signed}`;
 }
 
+/** The signed, unexpired payload of an authorization code; whether it was redeemed already is checked by the caller. */
 export async function verifyDesktopAuthCode(
   code: string,
   secretKey?: string
@@ -208,7 +216,7 @@ export async function verifyDesktopAuthCode(
 
   try {
     const payload = JSON.parse(jsonStr) as DesktopAuthCodePayload;
-    if (payload.type !== 'desktop_auth_code') return null;
+    if (payload.type !== 'desktop_auth_code' || typeof payload.jti !== 'string') return null;
     if (Date.now() > payload.exp) return null;
     return payload;
   } catch {
@@ -216,22 +224,11 @@ export async function verifyDesktopAuthCode(
   }
 }
 
-export async function verifyPkceChallenge(
-  codeVerifier: string,
-  codeChallenge: string,
-  method: 'S256' | 'plain' = 'S256'
-): Promise<boolean> {
-  if (!codeVerifier || !codeChallenge) return false;
-  if (method === 'plain') {
-    return codeVerifier === codeChallenge;
-  }
-  if (method === 'S256') {
-    const encoder = new TextEncoder();
-    const hash = await crypto.subtle.digest('SHA-256', encoder.encode(codeVerifier));
-    const calculatedChallenge = base64Url(new Uint8Array(hash));
-    return calculatedChallenge === codeChallenge;
-  }
-  return false;
+/** PKCE with S256 only (the plain method would let a code seen in a URL be redeemed). */
+export async function verifyPkceChallenge(codeVerifier: string, codeChallenge: string): Promise<boolean> {
+  if (!codeVerifier || !codeChallenge || codeVerifier.length < 43 || codeVerifier.length > 128) return false;
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(codeVerifier));
+  return base64Url(new Uint8Array(hash)) === codeChallenge;
 }
 
 /** Signs a refresh token; desktopSessions.ts records it (a token without its row is refused). */

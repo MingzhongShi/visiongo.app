@@ -17,12 +17,38 @@ export async function saveVerificationCode(env: Env, email: string, code: string
   ]);
 }
 
+/** Wrong tries after which a code is void (codes an administrator issues live for a day). */
+export const MAX_CODE_ATTEMPTS = 5;
+
+export type CodeCheck = 'ok' | 'invalid' | 'expired' | 'locked';
+
+/**
+ * Consumes a matching live code atomically (concurrent requests cannot both use it). A wrong
+ * try counts against the code of that email and purpose; the fifth wrong try voids it.
+ */
+export async function consumeVerificationCode(env: Env, email: string, code: string, purpose = 'register'): Promise<CodeCheck> {
+  const db = requireDatabase(env);
+  const address = email.toLowerCase().trim();
+  const now = Date.now();
+  const record = await db.prepare(
+    'DELETE FROM email_verification_codes WHERE email = ? AND purpose = ? AND code = ? AND expires_at > ? AND attempts < ? RETURNING id'
+  ).bind(address, purpose, code.trim(), now, MAX_CODE_ATTEMPTS).first<{ id: string }>();
+  if (record) return 'ok';
+  const live = await db.prepare(
+    'UPDATE email_verification_codes SET attempts = attempts + 1 WHERE email = ? AND purpose = ? RETURNING attempts, expires_at'
+  ).bind(address, purpose).first<{ attempts: number; expires_at: number }>();
+  if (!live) return 'invalid';
+  if (live.expires_at <= now) return 'expired';
+  if (live.attempts >= MAX_CODE_ATTEMPTS) {
+    await db.prepare('DELETE FROM email_verification_codes WHERE email = ? AND purpose = ? AND attempts >= ?')
+      .bind(address, purpose, MAX_CODE_ATTEMPTS).run();
+    return 'locked';
+  }
+  return 'invalid';
+}
+
 export async function verifyAndConsumeCode(env: Env, email: string, code: string, purpose = 'register'): Promise<boolean> {
-  // Atomic consumption prevents concurrent requests reusing a verification code.
-  const record = await requireDatabase(env).prepare(
-    'DELETE FROM email_verification_codes WHERE email = ? AND purpose = ? AND code = ? AND expires_at > ? RETURNING id'
-  ).bind(email.toLowerCase().trim(), purpose, code.trim(), Date.now()).first<{ id: string }>();
-  return !!record;
+  return await consumeVerificationCode(env, email, code, purpose) === 'ok';
 }
 
 export type CodePurpose = 'register' | 'reset';

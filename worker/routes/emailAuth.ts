@@ -79,7 +79,7 @@ async function register(request: Request, env: Env): Promise<Response> {
   if (!await allowRequest(env, 'email-register', email, 10, 600)) return json({ error: TOO_MANY_TRIES }, 429);
   if (!await verifyAndConsumeCode(env, email, code, 'register')) return json({ error: CODE_INVALID }, 400);
 
-  const result = await registerUserWithEmail(env, email, password, (body.displayName || '').trim());
+  const result = await registerUserWithEmail(env, email, password, typeof body.displayName === 'string' ? body.displayName : '');
   if (result.error || !result.user) return json({ error: result.error || '注册失败' }, 400);
   const { cookieHeader } = await createSessionCookie(result.user.id, result.user.email, env.SESSION_SECRET);
   return signedIn(result.user, cookieHeader);

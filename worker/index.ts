@@ -61,6 +61,7 @@ async function cleanUp(env: Env): Promise<void> {
     env.DB!.prepare('DELETE FROM github_oauth_states WHERE expires_at <= ?').bind(now),
     env.DB!.prepare('DELETE FROM request_limits WHERE expires_at <= ?').bind(now),
     env.DB!.prepare('DELETE FROM email_verification_codes WHERE expires_at <= ?').bind(now),
+    env.DB!.prepare('DELETE FROM desktop_auth_code_redemptions WHERE expires_at <= ?').bind(now),
   ]);
   await dispatchInquiries(env);
   await forwardInquiries(env).catch(() => console.error('[Contact] Cloud forward unavailable'));
