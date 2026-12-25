@@ -68,6 +68,22 @@ try {
   await page.getByTitle('Switch Language / 切换语言').click(); await page.getByRole('button', { name: '简体中文' }).click();
   await page.getByRole('heading', { level: 1, name: /构建、调试并部署/ }).waitFor(); assert.equal(new URL(page.url()).pathname, '/zh');
   await page.goBack(); await page.getByRole('heading', { level: 1, name: /Build, debug and deploy/ }).waitFor();
+  // Prerendered pages hydrate without React #418 for both colour schemes and a saved theme.
+  for (const [colorScheme, saved] of [['light', null], ['dark', null], ['dark', 'light'], ['light', 'dark']]) {
+    const themed = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce', colorScheme });
+    if (saved) await themed.addInitScript(value => { try { localStorage.setItem('visiongo_theme', value); } catch {} }, saved);
+    const themedPage = await themed.newPage();
+    themedPage.on('pageerror', error => errors.push(`${colorScheme}/${saved}: ${error.message}`));
+    themedPage.on('console', message => { if (message.type() === 'error' && /Hydration|Minified React|hydrated|#418/.test(message.text())) errors.push(`${colorScheme}/${saved}: ${message.text()}`); });
+    await themedPage.route('**/api/auth/**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ user: null }) }));
+    for (const pathname of ['/', '/zh', '/zh/solutions', '/products/visionstudio']) {
+      await themedPage.goto(`${siteUrl}${pathname}`); await themedPage.getByRole('heading', { level: 1 }).waitFor();
+      await themedPage.waitForLoadState('networkidle');
+      const expectDark = (saved || colorScheme) === 'dark';
+      assert.equal(await themedPage.evaluate(() => document.documentElement.classList.contains('dark')), expectDark, `${pathname} ${colorScheme}/${saved}: theme`);
+    }
+    await themed.close();
+  }
   assert.deepEqual(errors, []);
   console.log('Browser smoke passed: four responsive widths, localized navigation, article refresh/back, dialogs, download states/package selection, contact retry and 404.');
 } finally { await browser.close(); }

@@ -12,6 +12,8 @@ const sitemap = fs.readFileSync(path.join(dist, 'sitemap.xml'), 'utf8');
 const robots = fs.readFileSync(path.join(dist, 'robots.txt'), 'utf8');
 assert.match(robots, /User-agent: \*/);
 assert.ok(robots.includes(`Sitemap: ${origin}/sitemap.xml`), 'robots sitemap');
+// /my and /account are reachable so crawlers see their noindex.
+assert.doesNotMatch(robots, /Disallow: \/(my|account)\b/, 'robots must not hide noindex account pages');
 for (const file of fs.readdirSync(dist, { recursive: true }).filter(file => /\.(html|txt|xml)$/.test(file))) {
   assert.doesNotMatch(fs.readFileSync(path.join(dist, file), 'utf8'), /__SITE_ORIGIN__/, `${file}: unresolved origin`);
 }
@@ -35,6 +37,10 @@ for (const locale of ['en', 'zh']) for (const route of routes) {
   assert.equal(schemas.length, 1, `${pathname}: one schema`);
   assert.equal(JSON.parse(schemas[0][1]).url, canonical);
   assert.doesNotMatch(html, /Math\.random|gh_demo_1092834|Dev verification code|Sub-millisecond determinism/);
+  assert.ok(html.includes(`<meta name="twitter:title" content="`), `${pathname}: twitter tags use name=`);
+  assert.doesNotMatch(html, /property="twitter:/, `${pathname}: no twitter property= tags`);
+  const ogImage = html.match(/<meta property="og:image" content="([^"]+)"/)?.[1] || '';
+  assert.ok(ogImage.startsWith(origin) && fs.existsSync(path.join(dist, ogImage.slice(origin.length))), `${pathname}: og:image exists`);
 }
 for (const pathname of ['my', 'account', 'auth/desktop']) {
   const html = fs.readFileSync(path.join(dist, `${pathname}.html`), 'utf8');

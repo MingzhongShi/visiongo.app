@@ -3,8 +3,6 @@
  * sitemap) are listed in shared/routes.json; this table maps them to components.
  */
 import { createContext, lazy, useContext, type ComponentType, type ReactElement } from 'react';
-import { HomePage } from './pages/HomePage';
-import { NotFoundPage } from './pages/NotFoundPage';
 import { isPublicPath } from '../shared/routing';
 import type { DownloadableProduct } from './types/downloads';
 
@@ -12,7 +10,7 @@ type PageModules = Record<string, Record<string, ComponentType>>;
 
 // Only the prerender script supplies synchronous page modules; they never enter the client bundle.
 export const SSRPages = createContext<PageModules | undefined>(undefined);
-const browserPages = import.meta.glob<Record<string, ComponentType>>(['./pages/*.tsx', '!./pages/HomePage.tsx', '!./pages/NotFoundPage.tsx']);
+const browserPages = import.meta.glob<Record<string, ComponentType>>('./pages/*.tsx');
 
 /** A page loaded on demand in the browser and synchronously during prerendering. */
 function page<P extends object>(file: string, name = file): ComponentType<P> {
@@ -25,6 +23,10 @@ function page<P extends object>(file: string, name = file): ComponentType<P> {
 }
 
 type Props<T extends (props: never) => unknown> = Parameters<T>[0];
+// Every page, the home page included, is its own chunk; a hydrated page keeps its prerendered
+// HTML inside App's <Suspense> until its chunk has loaded.
+const HomePage = page<Props<typeof import('./pages/HomePage').HomePage>>('HomePage');
+const NotFoundPage = page<Record<string, never>>('NotFoundPage');
 const ProductPage = page<Props<typeof import('./pages/ProductPage').ProductPage>>('ProductPage');
 const DownloadsPage = page<Props<typeof import('./pages/DownloadsPage').DownloadsPage>>('DownloadsPage');
 const SolutionsPage = page<Props<typeof import('./pages/SolutionsPage').SolutionsPage>>('SolutionsPage');

@@ -2,7 +2,5 @@ User-agent: *
 Allow: /
 Disallow: /api/
 Disallow: /auth/
-Disallow: /my/
-Disallow: /account/
 
 Sitemap: __SITE_ORIGIN__/sitemap.xml
