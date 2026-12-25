@@ -250,6 +250,8 @@ export async function getVisionAgentReleases(env: Env, ctx?: ExecutionContext): 
   if (!pending) {
     pending = loadReleases(env, repository, ttl, ctx).finally(() => inflight.delete(repository));
     inflight.set(repository, pending);
+    // Other requests wait on this call: keep it running if the request that started it goes away.
+    if (typeof ctx?.waitUntil === 'function') ctx.waitUntil(pending.catch(() => undefined));
   }
   return pending;
 }
