@@ -177,6 +177,34 @@ test('releases come from the public repository without a token, cached, with old
   });
   assert.equal(calls, 1);
 });
+test('when the API refuses (Cloudflare egress, HTTP 403) the list comes from the public release pages', async () => {
+  resetReleaseCache();
+  const feed = `<feed><entry><id>tag:github.com,2008:Repository/1/v6.2.0</id><updated>2026-12-24T15:12:17Z</updated>
+<link rel="alternate" type="text/html" href="https://github.com/${RELEASE_REPO}/releases/tag/v6.2.0"/><title>VISIONGO v6.2.0</title>
+<content type="html">&lt;h1&gt;VISIONGO v6.2.0 发布说明&lt;/h1&gt;&lt;ul&gt;&lt;li&gt;新功能&lt;/li&gt;&lt;/ul&gt;</content></entry></feed>`;
+  const row = (name, size, digest) => `<a href="/${RELEASE_REPO}/releases/download/v6.2.0/${name}" rel="nofollow"><span>${name}</span></a>${digest ? `<span>sha256:${digest}</span>` : ''}<span>${size}</span>`;
+  const assetsPage = [row('VisionAgent-Setup-6.2.0-cpu.exe', '259 MB', 'b'.repeat(64)), row('VisionAgent-Setup-6.2.0-cpu.exe.sha256', '98 Bytes'),
+    row('VisionAgent-6.2.0-linux-x86_64-gpu.tar.gz', '1.44 GB', 'c'.repeat(64))].join('\n');
+  const seen = [];
+  await mockFetch(async url => {
+    seen.push(String(url));
+    if (String(url).startsWith('https://api.github.com/')) return new Response('rate limited', { status: 403 });
+    if (String(url).endsWith('/releases.atom')) return new Response(feed);
+    if (String(url).endsWith('/releases/expanded_assets/v6.2.0')) return new Response(assetsPage);
+    return new Response('', { status: 404 });
+  }, async () => {
+    const response = await request('/api/releases'); assert.equal(response.status, 200); const data = await response.json();
+    assert.deepEqual(data.releases.map(release => [release.version, release.name]), [['v6.2.0', 'VISIONGO v6.2.0']]);
+    assert.match(data.releases[0].description, /^# VISIONGO v6\.2\.0 发布说明\n+- 新功能$/);
+    const [cpu, gpu] = data.releases[0].assets; assert.equal(data.releases[0].assets.length, 2);
+    assert.deepEqual([cpu.variant, cpu.platform, cpu.size, cpu.digest], ['cpu', 'windows', 259 * 1024 * 1024, `sha256:${'b'.repeat(64)}`]);
+    assert.match(cpu.checksumUrl, /cpu\.exe\.sha256$/);
+    assert.equal(gpu.browserUrl, `https://github.com/${RELEASE_REPO}/releases/download/v6.2.0/VisionAgent-6.2.0-linux-x86_64-gpu.tar.gz`);
+    const redirect = await request(cpu.downloadUrl); assert.equal(redirect.status, 302);
+    assert.equal(redirect.headers.get('Location'), cpu.browserUrl);
+  });
+  assert.ok(seen.some(url => url.endsWith('/releases.atom')));
+});
 test('release cache TTL guards against bad settings; GitHub failures serve the last good copy', async () => {
   assert.equal(releaseCacheTtlMs({ DOWNLOADS_CACHE_TTL_SEC: 'abc' }), 600000); assert.equal(releaseCacheTtlMs({}), 600000);
   assert.equal(releaseCacheTtlMs({ DOWNLOADS_CACHE_TTL_SEC: '5' }), 60000); assert.equal(releaseCacheTtlMs({ DOWNLOADS_CACHE_TTL_SEC: '1200' }), 1200000);

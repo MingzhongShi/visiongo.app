@@ -213,6 +213,94 @@ async function fetchFromGitHub(env: Env, repository: string, previous?: CachedLi
   return { releases: normalizeReleases(raw, repository), fetchedAt: Date.now(), etag: response.headers.get('ETag') || undefined };
 }
 
+/** Stable numeric id for an asset known only by name (release pages carry no asset ids). */
+function nameId(name: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < name.length; i++) { hash ^= name.charCodeAt(i); hash = Math.imul(hash, 0x01000193) >>> 0; }
+  return 1_000_000_000_000 + hash;
+}
+
+const HTML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'", nbsp: ' ' };
+function decodeEntities(text: string): string {
+  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+|#39);/gi, (whole, code: string) => {
+    if (code[0] === '#') {
+      const value = code[1].toLowerCase() === 'x' ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
+      return Number.isFinite(value) ? String.fromCodePoint(value) : whole;
+    }
+    return HTML_ENTITIES[code.toLowerCase()] ?? whole;
+  });
+}
+
+/** Release notes HTML (from the feed) back to plain Markdown the download page renders. */
+function notesFromHtml(html: string): string {
+  return decodeEntities(decodeEntities(html)
+    .replace(/<h([1-6])[^>]*>/gi, (_m, level: string) => `\n${'#'.repeat(Number(level))} `)
+    .replace(/<li[^>]*>/gi, '\n- ')
+    .replace(/<\/t[hd]>\s*<t[hd][^>]*>/gi, ' | ')
+    .replace(/<(br|\/p|\/h[1-6]|\/tr|\/ul|\/ol|\/table)[^>]*>/gi, '\n')
+    .replace(/<[^>]+>/g, ''))
+    .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+const SIZE_UNITS: Record<string, number> = { bytes: 1, kb: 1024, mb: 1024 ** 2, gb: 1024 ** 3 };
+
+/**
+ * The same list read from the public release pages (Atom feed + each release's asset list) instead
+ * of the REST API: Cloudflare's shared egress addresses are refused by the anonymous API (HTTP 403),
+ * the pages are not. Prereleases do not appear in the feed of this repository, so all are stable.
+ */
+async function fetchFromReleasePages(repository: string): Promise<CachedList> {
+  const get = async (path: string) => {
+    const response = await fetch(`https://github.com/${repository}${path}`, {
+      signal: AbortSignal.timeout(10000), headers: { 'User-Agent': 'VISIONGO-WebWorker/1.0' },
+    });
+    if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status} for ${repository}${path}`);
+    return response.text();
+  };
+  const feed = await get('/releases.atom');
+  const raw: RawRelease[] = [];
+  for (const entry of [...feed.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].slice(0, 10).map(m => m[1])) {
+    const tag = entry.match(/\/releases\/tag\/([^"<]+)"/)?.[1];
+    if (!tag || !/^[A-Za-z0-9._-]{1,64}$/.test(tag)) continue;
+    const page = await get(`/releases/expanded_assets/${tag}`);
+    const prefix = `/${repository}/releases/download/${tag}/`;
+    const parts = page.split(`href="${prefix}`).slice(1);
+    const assets: RawAsset[] = [];
+    for (const part of parts) {
+      const name = decodeEntities(part.slice(0, part.indexOf('"')));
+      if (!name || name.includes('/') || assets.some(a => a.name === name)) continue;
+      const digest = part.match(/sha256:[a-f0-9]{64}/)?.[0];
+      const size = part.match(/(\d+(?:\.\d+)?)\s*(Bytes|KB|MB|GB)\b/i);
+      assets.push({
+        id: nameId(name), name,
+        size: size ? Math.round(parseFloat(size[1]) * SIZE_UNITS[size[2].toLowerCase()]) : 0,
+        digest: digest || null,
+        browser_download_url: `https://github.com${prefix}${encodeURIComponent(name)}`,
+      });
+    }
+    raw.push({
+      tag_name: tag,
+      name: decodeEntities(entry.match(/<title>([\s\S]*?)<\/title>/)?.[1]?.trim() || tag),
+      body: notesFromHtml(entry.match(/<content[^>]*>([\s\S]*?)<\/content>/)?.[1] || ''),
+      published_at: entry.match(/<updated>([^<]+)<\/updated>/)?.[1] || null,
+      prerelease: false, draft: false, assets,
+    });
+  }
+  if (!raw.length) throw new Error(`No releases found on the release pages of ${repository}`);
+  return { releases: normalizeReleases(raw, repository), fetchedAt: Date.now() };
+}
+
+/** REST API first (sizes, prerelease flags); the release pages when the API refuses or fails. */
+async function fetchReleaseList(env: Env, repository: string, previous?: CachedList): Promise<CachedList> {
+  try {
+    return await fetchFromGitHub(env, repository, previous);
+  } catch (apiError) {
+    const reason = apiError instanceof Error ? apiError.message : String(apiError);
+    console.warn(`[GitHub] API unavailable for ${repository} (${reason}); reading the release pages`);
+    return fetchFromReleasePages(repository);
+  }
+}
+
 async function loadReleases(env: Env, repository: string, ttl: number, ctx?: ExecutionContext): Promise<ReleaseListResult> {
   let known = memory.get(repository);
   const shared = await readEdgeCache(env, repository);
@@ -225,7 +313,7 @@ async function loadReleases(env: Env, repository: string, ttl: number, ctx?: Exe
     return { releases: known.releases, stale: true, fetchedAt: known.fetchedAt };
   }
   try {
-    const fresh = await fetchFromGitHub(env, repository, known);
+    const fresh = await fetchReleaseList(env, repository, known);
     memory.set(repository, fresh);
     lastFailure.delete(repository);
     await writeEdgeCache(env, repository, fresh, ctx);
