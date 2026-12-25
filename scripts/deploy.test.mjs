@@ -3,14 +3,16 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createServer } from 'vite';
 import { createDatabase } from '../deploy/database.mjs';
 
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' });
 const { default: worker } = await vite.ssrLoadModule('/worker/index.ts');
-const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'visiongo-deploy-'));
+// Inside the repository (on the encrypted disk), not the system temp directory: the
+// copies hold project files. .test-tmp/ is git-ignored.
+fs.mkdirSync('.test-tmp', { recursive: true });
+const scratch = fs.mkdtempSync(path.join('.test-tmp', 'deploy-'));
 const opened = [];
 after(async () => { for (const db of opened) db.close(); fs.rmSync(scratch, { recursive: true, force: true }); await vite.close(); });
 

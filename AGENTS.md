@@ -41,14 +41,14 @@
 website 修改后两个版本都要部署，并在回复中分别说明结果；任一版本失败或被跳过都要如实说明。
 
 - **国内版**（`ibm-rs240-lan202`）：
-  1. 执行 `deploy/deploy-cn.sh`：在本地干净副本中按国内版地址构建 `dist/` 和 `server-build/`（主机没有 npm，不在主机上构建），再同步源码与产物到 `~/VISIONGO/visiongo.app`；
-  2. 不得覆盖主机上的 `.env`、`data/` 和 `runtime/`；
-  3. 脚本在同步前用 SQLite 在线备份 API 把 `data/website.sqlite` 备份到 `~/VISIONGO/visiongo.app-backups/`；
-  4. 脚本重启 `visiongo-website` 并检查 `curl http://127.0.0.1:8600/api/health` 与 `journalctl -u visiongo-website`。
+  1. 在干净且位于 `origin/main` 的检出里执行 `deploy/deploy-cn.sh`（否则脚本拒绝）：它在加密盘 `/srv/secure/build/website-cn-<时间>` 的 git 工作树里按国内版地址构建 `dist/` 和 `server-build/`（不用 `/tmp`；主机没有 npm，不在主机上构建），用完删除该工作树；
+  2. 只把 `dist/`、`server-build/`、`deploy/`、`migrations/`、`package.json` 传到 `~/VISIONGO/visiongo.app`，**不传源码**；不得覆盖或删除主机上的 `.env`、`data/` 和 `runtime/`，除旧备份外不删除主机上的任何文件；
+  3. 同一个 ssh 连接里先用 SQLite 在线备份 API 把 `data/website.sqlite` 备份到 `~/VISIONGO/visiongo.app-backups/`（保留最新 `KEEP_BACKUPS` 份，默认 10），再解包；
+  4. 重启要 sudo，脚本只打印命令，由用户在主机上执行（`sudo systemctl restart visiongo-website`，并检查 `curl http://127.0.0.1:8600/api/health` 与 `journalctl -u visiongo-website`）。
 - **国际版**（GitHub + Cloudflare）：
   1. 提交并推送到 GitHub（提交由用户执行时，等用户推送后再部署）；
-  2. 有迁移时先执行 `wrangler d1 migrations apply visiongo_db --remote`；
-  3. `wrangler deploy`，访问 `https://visiongo.app/api/health` 确认正常。
+  2. 合入 `main` 后 GitHub Actions（`.github/workflows/deploy.yml`）先执行 `wrangler d1 migrations apply visiongo_db --remote`，再 `wrangler deploy`；手动部署时按同样顺序执行；
+  3. 访问 `https://visiongo.app/api/health` 确认正常。
 - 不得把较旧的数据库备份恢复到较新的客户数据上。
 
 ## 5. 提交前检查
@@ -76,7 +76,7 @@ website 修改后两个版本都要部署，并在回复中分别说明结果；
 1. 从 GitHub 拉取最新的 `main`（`git fetch origin main`），以 `origin/main` 为起点。
 2. 基于它创建临时分支，改动只提交到该临时分支。
 3. 在该临时分支上完成测试。
-4. 推送临时分支，开 PR 合入 `main`。Claude 对自己开的、已测试通过的 PR 直接合并，无需再询问用户。GitHub Actions 当前不运行，CI 缺失或失败状态不作为阻断依据，以本地测试结果为准。
+4. 推送临时分支，开 PR 合入 `main`。Claude 对自己开的、已测试通过的 PR 直接合并，无需再询问用户。GitHub Actions 会运行：PR 上执行 `pnpm test` 和密钥扫描；合入 `main` 后会应用 D1 迁移并自动部署国际版。
 5. 合并后删除临时分支，本地分支和 GitHub 远端分支一并删除。
 
 ## 源码安全规定（用户 2026-11-18 制定，所有项目、所有会话必须遵守）
