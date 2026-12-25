@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { SiteLink } from '../components/SiteLink';
 import { ArrowRight, Check, Cpu, Factory, Lock, Network, ShieldCheck, Sparkles, Workflow } from 'lucide-react';
 import { getProducts } from '../data/products';
@@ -8,19 +9,32 @@ import { SeoHead } from '../components/SeoHead';
 import { useLanguage } from '../i18n/LanguageContext';
 import { homePageText } from '../i18n/text/HomePage';
 
+type MobileList = 'tasks' | 'connectivity';
+/** How many cards of each list a phone shows before "show more"; larger screens show all. */
+const MOBILE_VISIBLE: Record<MobileList, number> = { tasks: 2, connectivity: 1 };
+
 export function HomePage({ onNavigate, onOpenContact }: { onNavigate: (path: string) => void; onOpenContact: () => void }) {
   const { locale } = useLanguage();
   const zh = locale === 'zh';
   const tx = homePageText(zh);
   const products = getProducts(locale);
+  // Phones show the first cards of long lists; the rest are hidden by CSS until expanded,
+  // so prerendered and hydrated markup are the same.
+  const [expanded, setExpanded] = useState<Record<MobileList, boolean>>({ tasks: false, connectivity: false });
+  const mobileHidden = (list: MobileList, index: number) => !expanded[list] && index >= MOBILE_VISIBLE[list] ? 'max-sm:hidden' : '';
+  const showMore = (list: MobileList, total: number) => total > MOBILE_VISIBLE[list] && (
+    <button type="button" aria-expanded={expanded[list]} onClick={() => setExpanded(state => ({ ...state, [list]: !state[list] }))} className="btn-secondary mt-4 w-full sm:hidden">
+      {expanded[list] ? tx.showLess : tx.showMore}
+    </button>
+  );
 
   return (
     <div className="text-zinc-900 dark:text-zinc-100">
       <SeoHead title={tx.industrialVisionIntelligence} description={tx.buildAndDebug} canonicalPath="/" />
 
       {/* 1. Hero + Interactive Studio Showcase */}
-      <section className="site-container pb-16 pt-28 lg:pb-20 lg:pt-36">
-        <div className="max-w-3xl space-y-6">
+      <section className="site-container pb-10 pt-24 sm:pb-16 sm:pt-28 lg:pb-20 lg:pt-36">
+        <div className="max-w-3xl space-y-5 sm:space-y-6">
           <p className="eyebrow">VISIONGO / {tx.industrialVisionSoftware}</p>
           <h1 className="page-title">
             {tx.buildDebugAnd}
@@ -43,13 +57,13 @@ export function HomePage({ onNavigate, onOpenContact }: { onNavigate: (path: str
           </div>
         </div>
 
-        <div className="mt-10 lg:mt-14">
+        <div className="mt-8 sm:mt-10 lg:mt-14">
           <StudioShowcase />
         </div>
 
-        <div className="mt-8 flex flex-wrap items-center gap-2.5">
+        <div className="mt-8 flex flex-wrap items-center gap-2.5 max-sm:hidden">
           {tx.trustStrip.map(item => (
-            <span key={item} className="tag font-mono text-xs">{item}</span>
+            <span key={item} className="tag text-xs">{item}</span>
           ))}
         </div>
       </section>
@@ -85,7 +99,7 @@ export function HomePage({ onNavigate, onOpenContact }: { onNavigate: (path: str
 
       {/* 3. Deterministic Rule Vision x Human-in-the-loop AI */}
       <section className="site-container section">
-        <div className="mb-10 max-w-3xl space-y-3">
+        <div className="mb-6 max-w-3xl space-y-3 sm:mb-10">
           <p className="eyebrow">{tx.dualCapabilityEyebrow}</p>
           <h2 className="section-title">{tx.dualCapabilityTitle}</h2>
           <p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400 sm:text-base">{tx.dualCapabilitySub}</p>
@@ -123,7 +137,7 @@ export function HomePage({ onNavigate, onOpenContact }: { onNavigate: (path: str
       {/* 4. Applications x Industries Matrix */}
       <section className="section section-band">
         <div className="site-container">
-          <div className="mb-10 flex flex-wrap items-end justify-between gap-4">
+          <div className="mb-6 flex flex-wrap items-end justify-between gap-4 sm:mb-10">
             <div className="max-w-2xl space-y-2">
               <p className="eyebrow">{tx.matrixEyebrow}</p>
               <h2 className="section-title">{tx.matrixTitle}</h2>
@@ -135,14 +149,15 @@ export function HomePage({ onNavigate, onOpenContact }: { onNavigate: (path: str
             </SiteLink>
           </div>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {tx.tasks.map(task => (
-              <div key={task.title} className="surface-card p-5 space-y-2">
+            {tx.tasks.map((task, index) => (
+              <div key={task.title} className={`surface-card p-5 space-y-2 ${mobileHidden('tasks', index)}`}>
                 <h3 className="text-base font-semibold text-zinc-950 dark:text-white">{task.title}</h3>
                 <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">{task.desc}</p>
               </div>
             ))}
           </div>
-          <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {showMore('tasks', tx.tasks.length)}
+          <div className="mt-6 grid gap-4 sm:grid-cols-2">
             {tx.industries.map(ind => (
               <SiteLink key={ind.name} href={ind.href} className="card-link flex flex-col justify-between gap-3 p-5">
                 <div className="space-y-2">
@@ -164,37 +179,41 @@ export function HomePage({ onNavigate, onOpenContact }: { onNavigate: (path: str
 
       {/* 5. Industrial Connectivity & Device Ecosystem */}
       <section className="site-container section">
-        <div className="mb-8 max-w-3xl space-y-2">
+        <div className="mb-6 max-w-3xl space-y-2 sm:mb-8">
           <p className="eyebrow">{tx.connectivityEyebrow}</p>
           <h2 className="section-title">{tx.connectivityTitle}</h2>
           <p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">{tx.connectivitySub}</p>
         </div>
         <div className="grid gap-6 md:grid-cols-3">
-          {tx.connectivityGroups.map(group => (
-            <div key={group.group} className="surface-card space-y-4 p-6">
+          {tx.connectivityGroups.map((group, index) => (
+            <div key={group.group} className={`surface-card space-y-4 p-6 ${mobileHidden('connectivity', index)}`}>
               <div className="flex items-center gap-2 text-sm font-semibold text-zinc-950 dark:text-white">
                 <Network className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                 <span>{group.group}</span>
               </div>
               <div className="flex flex-wrap gap-2">
                 {group.items.map(item => (
-                  <span key={item} className="tag font-mono text-xs">{item}</span>
+                  <span key={item} className="tag text-xs">{item}</span>
                 ))}
               </div>
             </div>
           ))}
         </div>
+        {showMore('connectivity', tx.connectivityGroups.length)}
       </section>
 
       {/* 6. Deployment, Remote Assist & Security Boundaries */}
       <section id="architecture" className="section section-band">
-        <div className="site-container space-y-8">
+        <div className="site-container space-y-6 sm:space-y-8">
           <div className="max-w-3xl space-y-3">
             <h2 className="section-title">{tx.clearDeploymentAnd}</h2>
             <p className="leading-relaxed text-zinc-600 dark:text-zinc-400">{tx.productionControlRetains}</p>
           </div>
 
-          <SafetyControlDiagram />
+          {/* The interactive diagram is too tall for phones; the cards below and /about#security cover it. */}
+          <div className="max-sm:hidden">
+            <SafetyControlDiagram />
+          </div>
 
           <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
             <h3 className="text-xl font-semibold text-zinc-950 dark:text-white">{tx.trustTitle}</h3>
@@ -203,14 +222,14 @@ export function HomePage({ onNavigate, onOpenContact }: { onNavigate: (path: str
               <ArrowRight className="h-4 w-4" />
             </SiteLink>
           </div>
-          <div className="grid gap-6 md:grid-cols-3">
+          <div className="grid gap-4 sm:gap-6 md:grid-cols-3">
             {[
               { icon: Cpu, title: tx.trustOfflineTitle, text: tx.trustOfflineDesc },
               { icon: Lock, title: tx.trustAiDataTitle, text: tx.trustAiDataDesc },
               { icon: ShieldCheck, title: tx.trustControlTitle, text: tx.trustControlDesc },
             ].map(item => (
-              <div key={item.title} className="surface-card p-6">
-                <span className="icon-tile mb-5"><item.icon className="h-5 w-5" /></span>
+              <div key={item.title} className="surface-card p-5 sm:p-6">
+                <span className="icon-tile mb-3 sm:mb-5"><item.icon className="h-5 w-5" /></span>
                 <h4 className="text-lg font-semibold text-zinc-950 dark:text-white">{item.title}</h4>
                 <p className="mt-3 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">{item.text}</p>
               </div>

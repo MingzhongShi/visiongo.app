@@ -68,6 +68,21 @@ try {
   await page.getByTitle('Switch Language / 切换语言').click(); await page.getByRole('button', { name: '简体中文' }).click();
   await page.getByRole('heading', { level: 1, name: /构建、调试并部署/ }).waitFor(); assert.equal(new URL(page.url()).pathname, '/zh');
   await page.goBack(); await page.getByRole('heading', { level: 1, name: /Build, debug and deploy/ }).waitFor();
+  // Skip link moves focus into <main>, also when used twice; client navigation focuses the new page's heading.
+  await page.goto(`${siteUrl}/zh/about`); await page.getByRole('heading', { level: 1 }).waitFor();
+  await page.keyboard.press('Tab'); assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('href')), '#main-content');
+  await page.keyboard.press('Enter'); await page.waitForFunction(() => document.activeElement?.id === 'main-content');
+  await page.locator('a[href="#main-content"]').focus(); await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.activeElement?.id === 'main-content');
+  await page.getByRole('link', { name: '隐私政策' }).first().click();
+  await page.waitForFunction(() => document.activeElement?.tagName === 'H1');
+  // Phones see the first cards of long home-page lists and can expand the rest.
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto(`${siteUrl}/zh`); await page.getByRole('heading', { level: 1 }).waitFor();
+  const more = page.getByRole('button', { name: '查看更多' }).first();
+  assert.equal(await more.getAttribute('aria-expanded'), 'false'); await more.click();
+  assert.equal(await page.getByRole('button', { name: '收起' }).first().getAttribute('aria-expanded'), 'true');
+  await page.setViewportSize({ width: 1440, height: 1000 });
   // Prerendered pages hydrate without React #418 for both colour schemes and a saved theme.
   for (const [colorScheme, saved] of [['light', null], ['dark', null], ['dark', 'light'], ['light', 'dark']]) {
     const themed = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce', colorScheme });

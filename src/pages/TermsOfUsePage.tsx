@@ -32,10 +32,10 @@ export const TermsOfUsePage: React.FC = () => {
         <div className="max-w-none text-sm text-zinc-700 dark:text-zinc-300 space-y-10 leading-relaxed">
           {/* Section 1: Acceptance */}
           <div className="space-y-3">
-            <h3 className="text-lg font-bold text-zinc-950 dark:text-white flex items-center gap-2">
+            <h2 className="text-lg font-bold text-zinc-950 dark:text-white flex items-center gap-2">
               <Scale className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
               <span>{termsOfUsePageText(locale).acceptanceOfTerms}</span>
-            </h3>
+            </h2>
             <p>
               {termsOfUsePageText(locale).welcomeToThe}
             </p>
@@ -59,10 +59,10 @@ export const TermsOfUsePage: React.FC = () => {
 
           {/* Section 3: Intellectual Property */}
           <div className="space-y-4">
-            <h3 className="text-lg font-bold text-zinc-950 dark:text-white flex items-center gap-2">
+            <h2 className="text-lg font-bold text-zinc-950 dark:text-white flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
               <span>{termsOfUsePageText(locale).intellectualPropertyRights}</span>
-            </h3>
+            </h2>
             <p>
               {termsOfUsePageText(locale).allSoftwareBinaries}
             </p>
@@ -70,10 +70,10 @@ export const TermsOfUsePage: React.FC = () => {
 
           {/* Section 4: Acceptable Use */}
           <div className="space-y-4">
-            <h3 className="text-lg font-bold text-zinc-950 dark:text-white flex items-center gap-2">
+            <h2 className="text-lg font-bold text-zinc-950 dark:text-white flex items-center gap-2">
               <Cpu className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
               <span>{termsOfUsePageText(locale).acceptableUseOf}</span>
-            </h3>
+            </h2>
             <p>
               {termsOfUsePageText(locale).youAgreeNot}
             </p>
@@ -86,10 +86,10 @@ export const TermsOfUsePage: React.FC = () => {
 
           {/* Section 5: Disclaimers & Limitation of Liability */}
           <div className="space-y-4">
-            <h3 className="text-lg font-bold text-zinc-950 dark:text-white flex items-center gap-2">
+            <h2 className="text-lg font-bold text-zinc-950 dark:text-white flex items-center gap-2">
               <FileText className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
               <span>{termsOfUsePageText(locale).disclaimersLimitationOf}</span>
-            </h3>
+            </h2>
             <p className="text-zinc-600 dark:text-zinc-400">
               {termsOfUsePageText(locale).thisWebsiteAnd}
             </p>
@@ -97,10 +97,10 @@ export const TermsOfUsePage: React.FC = () => {
 
           {/* Section 6: Contact */}
           <div className="surface-card p-6 space-y-2">
-            <h4 className="text-base font-bold text-zinc-950 dark:text-white flex items-center gap-2">
+            <h2 className="text-base font-bold text-zinc-950 dark:text-white flex items-center gap-2">
               <Mail className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
               <span>{termsOfUsePageText(locale).enterpriseLicensingLegal}</span>
-            </h4>
+            </h2>
             <p className="text-xs text-zinc-600 dark:text-zinc-400">
               {termsOfUsePageText(locale).forCommercialProduction}
             </p>

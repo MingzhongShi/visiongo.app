@@ -6,7 +6,7 @@ import { useLanguage } from '../i18n/LanguageContext';
 import { navbarText } from '../i18n/text/Navbar';
 import { developersPageText } from '../i18n/text/DevelopersPage';
 
-export function DevelopersPage(_props: { onNavigate?: (path: string) => void }) {
+export function DevelopersPage() {
   const { locale } = useLanguage();
   const tx = developersPageText(locale);
   const navLinks = [
@@ -153,7 +153,7 @@ export function DevelopersPage(_props: { onNavigate?: (path: string) => void }) 
             <div className="mt-6 overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950">
               <div className="flex items-center justify-between border-b border-zinc-800 bg-zinc-900 px-4 py-2.5 font-mono text-xs text-zinc-400">
                 <span className="flex items-center gap-2"><Terminal className="h-3.5 w-3.5 text-emerald-400" />{tx.luaSnippetTitle}</span>
-                <span className="text-[10px] uppercase text-zinc-500">LUA</span>
+                <span className="text-[10px] uppercase text-zinc-400">LUA</span>
               </div>
               <pre className="overflow-x-auto p-5 font-mono text-xs leading-relaxed text-zinc-300"><code>{tx.luaSnippetCode}</code></pre>
             </div>

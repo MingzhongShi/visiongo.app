@@ -36,6 +36,8 @@ export const homePageText = bilingual({
     matrixTitle: 'Built for demanding inspection tasks and manufacturing lines',
     matrixSub: 'Evaluate workflows across core machine vision tasks and typical industrial scenarios.',
     viewSolutions: 'Explore all solutions & industries',
+    showMore: 'Show more',
+    showLess: 'Show less',
     tasks: [
       { title: 'Shape Matching & Alignment', desc: 'Build templates from samples, tune ROIs and verify part pose under rotation or variation.' },
       { title: 'Precision Measurement', desc: 'Compose filtering and geometry calipers to verify pitch, spacing and tolerances.' },
@@ -45,8 +47,6 @@ export const homePageText = bilingual({
     industries: [
       { name: '3C & Connector / PCB', focus: 'Pin coplanarity, pitch measurement and connector assembly presence', href: '/solutions#connector-pcb' },
       { name: 'Automotive Components', focus: 'Precision part positioning, surface checks and PLC line handshakes', href: '/solutions#automotive-parts' },
-      { name: 'New Energy & Cell Inspection', focus: 'Surface anomaly screening, tab alignment and traceable audit logs', href: '/solutions#region-analysis' },
-      { name: 'Packaging & Label Verification', focus: 'Region presence, print alignment and repeatable pass/NG sorting', href: '/solutions#shape-matching' },
     ],
     connectivityEyebrow: 'Industrial Connectivity',
     connectivityTitle: 'Connect directly to shop-floor cameras, PLCs and IT/OT systems',
@@ -108,6 +108,8 @@ export const homePageText = bilingual({
     matrixTitle: '围绕典型工业检测任务与产线场景组织流程',
     matrixSub: '覆盖高精度定位、尺寸测量、外观缺陷分析与常见自动化行业应用。',
     viewSolutions: '查看全部应用与行业方案',
+    showMore: '查看更多',
+    showLess: '收起',
     tasks: [
       { title: '形状匹配与工程定位', desc: '从样本生成模板，配置 ROI 与匹配阈值，验证零件姿态与位置输出。' },
       { title: '几何尺寸测量', desc: '组合图像预处理与测量卡尺节点，核对引脚间距、孔径与公差范围。' },
@@ -117,8 +119,6 @@ export const homePageText = bilingual({
     industries: [
       { name: '3C 电子 · 连接器与 PCB', focus: '引脚间距与共面度测量、连接器装配到位检查、表面微异常筛查', href: '/solutions#connector-pcb' },
       { name: '汽车零部件与精密加工', focus: '来料轮廓定位、特征存在性核验、与产线 PLC 节拍联动', href: '/solutions#automotive-parts' },
-      { name: '新能源与外观筛查', focus: '表面区域异常分析、阈值与误报平衡验证、完整运行日志追溯', href: '/solutions#region-analysis' },
-      { name: '包装与印刷核验', focus: '标签位置匹配、区域覆盖检查、多分支 OK/NG 信号输出', href: '/solutions#shape-matching' },
     ],
     connectivityEyebrow: '工业通信与设备生态',
     connectivityTitle: '直连现场相机、主流 PLC 与 IT/OT 系统',
