@@ -2,8 +2,9 @@ import type { Env } from '../types';
 import { createSessionCookie, getOrCreateGitHubUser, getOrCreateUser, verifyGoogleIdToken } from '../auth';
 import { methodDisabledResponse, methodEnabled } from '../authMethods';
 import { clearGitHubStateCookie, consumeGitHubOAuth, safeReturnPath, startGitHubOAuth } from '../githubOAuth';
-import { json } from '../reliability';
+import { errorJson } from '../reliability';
 import { signedIn } from './session';
+import { prepareMemberships } from '../organizations';
 
 /** Browser-bound, expiring, one-use GitHub OAuth state with PKCE. */
 async function startGitHub(env: Env, url: URL): Promise<Response> {
@@ -55,6 +56,7 @@ async function finishGitHub(request: Request, env: Env, url: URL): Promise<Respo
     const email = emails.find(item => item.primary && item.verified) || emails.find(item => item.verified);
     if (!email) return redirect(returnPath, 'github_email_failed');
     const user = await getOrCreateGitHubUser(env, { ...profile, email: email.email });
+    await prepareMemberships(env, user);
     const session = await createSessionCookie(user.id, user.githubId || user.email, env.SESSION_SECRET, user.sessionVersion || 0);
     return redirect(returnPath, undefined, session.cookieHeader);
   } catch {
@@ -67,15 +69,16 @@ async function finishGitHub(request: Request, env: Env, url: URL): Promise<Respo
 async function googleSignIn(request: Request, env: Env): Promise<Response> {
   try {
     const body = (await request.json()) as { credential?: string };
-    if (!body.credential) return json({ error: 'Google credential token is required' }, 400);
+    if (!body.credential) return errorJson('GOOGLE_CREDENTIAL_INVALID', 'Google credential token is required', 400);
     const profile = await verifyGoogleIdToken(body.credential, env.GOOGLE_CLIENT_ID);
-    if (!profile) return json({ error: 'Invalid or expired Google credential' }, 401);
+    if (!profile) return errorJson('GOOGLE_CREDENTIAL_INVALID', 'Invalid or expired Google credential', 401);
     const user = await getOrCreateUser(env, profile);
+    await prepareMemberships(env, user);
     const { cookieHeader } = await createSessionCookie(user.id, user.googleSub!, env.SESSION_SECRET, user.sessionVersion || 0);
     return signedIn(user, cookieHeader);
   } catch (err) {
     console.error('[Auth Google Error]:', err);
-    return json({ error: 'Authentication failed due to server error' }, 500);
+    return errorJson('SERVER_ERROR', 'Authentication failed due to server error', 500);
   }
 }
 

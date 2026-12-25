@@ -15,7 +15,7 @@
 import type { Env, TenantSummary, User } from './types';
 import { json, requireDatabase } from './reliability';
 import { getSessionUser } from './auth';
-import { cloudApiUrl, handleCloudAccountApi, reportAiDataAuthorization, retryAiDataAuthorizationReport } from './cloudAccounts';
+import { AI_REPORT_RETRY_DELAYS, cloudApiUrl, handleCloudAccountApi, reportAiDataAuthorization, retryAiDataAuthorizationReport } from './cloudAccounts';
 
 type MemberRole = 'admin' | 'member';
 type MemberStatus = 'invited' | 'active' | 'removed';
@@ -120,16 +120,26 @@ async function answerInvitation(env: Env, user: User, accept: boolean, orgId: st
   ).bind(user.id, accept ? 'active' : 'removed', accept ? timestamp : null, timestamp, orgId, user.email.toLowerCase(), user.id)
     .first<{ role: MemberRole }>();
   if (!answered) return json({ error: 'Invitation not found' }, 404);
-  await ensurePersonalOrganization(env, user);
-  if (accept) await preferOrganization(env, user.id, orgId);
+  if (accept) {
+    await prepareMemberships(env, user);
+    await preferOrganization(env, user.id, orgId);
+  }
   await recordEvent(env, orgId, user.id, accept ? 'member.joined' : 'member.declined', user.email.toLowerCase(), answered.role);
   return json({ member: { org_id: orgId, email: user.email.toLowerCase(), role: answered.role, status: accept ? 'active' : 'removed' } });
 }
 
-/** Active organizations the user may act in; the personal organization comes first. */
-export async function listTenants(env: Env, user: User): Promise<TenantSummary[]> {
+/**
+ * Run when the user signs in (website sign-in, sign-up, authorizing a desktop) and when they accept an
+ * invitation: their personal organization exists and invitations sent before the account existed are
+ * accepted. Reads (listTenants, GET /api/orgs, token refresh) never write.
+ */
+export async function prepareMemberships(env: Env, user: User): Promise<void> {
   await ensurePersonalOrganization(env, user);
   await acceptInvitations(env, user);
+}
+
+/** Active organizations the user may act in; the personal organization comes first. Read only. */
+export async function listTenants(env: Env, user: User): Promise<TenantSummary[]> {
   const { results } = await requireDatabase(env).prepare(
     `SELECT o.id, o.name, o.type, m.role FROM organization_members m
      JOIN organizations o ON o.id = m.org_id
@@ -163,8 +173,9 @@ export async function aiDataAuthorized(env: Env, orgId: string): Promise<boolean
  * organization the user is an active member of; otherwise the last used one,
  * else the personal organization. Returns null when the request is not allowed.
  */
-export async function resolveTenant(env: Env, user: User, requested?: string | null): Promise<ResolvedTenant | null> {
-  const tenants = await listTenants(env, user);
+export async function resolveTenant(env: Env, user: User, requested?: string | null,
+                                    listed?: TenantSummary[]): Promise<ResolvedTenant | null> {
+  const tenants = listed ?? await listTenants(env, user);
   const find = (id?: string | null) => (id ? tenants.find(item => item.tenant_id === id) : undefined);
   if (requested) {
     const tenant = find(requested);
@@ -246,7 +257,7 @@ function parseRole(value: unknown): MemberRole | null {
 }
 
 /** Handles /api/orgs and /api/orgs/{id}/...; returns null for other paths. */
-export async function handleOrganizationApi(request: Request, env: Env, url: URL): Promise<Response | null> {
+export async function handleOrganizationApi(request: Request, env: Env, url: URL, ctx: ExecutionContext): Promise<Response | null> {
   if (url.pathname !== '/api/orgs' && !url.pathname.startsWith('/api/orgs/')) return null;
   const user = await getSessionUser(env, request.headers.get('Cookie'));
   if (!user) return json({ error: 'Unauthorized' }, 401);
@@ -261,7 +272,7 @@ export async function handleOrganizationApi(request: Request, env: Env, url: URL
 
   if (url.pathname === '/api/orgs' && request.method === 'GET') {
     const tenants = await listTenants(env, user);
-    const resolved = await resolveTenant(env, user);
+    const resolved = await resolveTenant(env, user, null, tenants);
     const invitations = await pendingInvitations(env, user);
     let organizations: OrganizationRow[] | undefined;
     if (platformAdmin) {
@@ -325,7 +336,7 @@ export async function handleOrganizationApi(request: Request, env: Env, url: URL
     ).bind(orgId).all();
     const sync = await db.prepare('SELECT ai_data_authorized_at, ai_data_authorization_synced_at FROM organizations WHERE id = ?')
       .bind(orgId).first<{ ai_data_authorized_at: string | null; ai_data_authorization_synced_at: string | null }>();
-    const cloudSynced = sync ? await retryAiDataAuthorizationReport(env, user, orgId, sync) : null;
+    const cloudSynced = sync ? await retryAiDataAuthorizationReport(env, ctx, user, orgId, sync) : null;
     return json({ organization: { ...organization, cloud_synced: cloudSynced }, members: results || [] });
   }
 
@@ -339,8 +350,15 @@ export async function handleOrganizationApi(request: Request, env: Env, url: URL
     await db.prepare('UPDATE organizations SET ai_data_authorized = ?, ai_data_authorized_at = ?, ai_data_authorized_by = ? WHERE id = ?')
       .bind(authorized ? 1 : 0, timestamp, user.id, orgId).run();
     await recordEvent(env, orgId, user.id, 'organization.ai_data_authorization', undefined, authorized ? 'on' : 'off');
-    const cloudSynced = await reportAiDataAuthorization(env, user, orgId);
-    if (cloudSynced === false) await recordEvent(env, orgId, user.id, 'organization.ai_data_authorization_unconfirmed');
+    // One attempt while the page waits; if VisionCloud did not confirm, the retries run after the answer.
+    const cloudSynced = await reportAiDataAuthorization(env, user, orgId, [0]);
+    if (cloudSynced === false) {
+      ctx.waitUntil((async () => {
+        if (await reportAiDataAuthorization(env, user, orgId, AI_REPORT_RETRY_DELAYS) === false) {
+          await recordEvent(env, orgId, user.id, 'organization.ai_data_authorization_unconfirmed');
+        }
+      })().catch(() => console.error('[Organizations] AI data authorization retry failed')));
+    }
     return json({ organization: { ...organization, ai_data_authorized: authorized ? 1 : 0, cloud_synced: cloudSynced } });
   }
 

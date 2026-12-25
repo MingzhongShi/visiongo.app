@@ -4,7 +4,7 @@ import { createDesktopAccessToken, createDesktopAuthCode, getSession, getUserByI
 import { desktopTokenIssuer, OFFLINE_FILE_AUDIENCE, PKCE_CHALLENGE, signDesktopJws } from '../auth/desktopTokens';
 import { requireDatabase } from '../reliability';
 import { allowedRedirectUri } from './session';
-import { activeMemberIds, effectiveRole, isActiveAdmin, rememberTenant, resolveTenant, ResolvedTenant } from '../organizations';
+import { activeMemberIds, effectiveRole, isActiveAdmin, prepareMemberships, rememberTenant, resolveTenant, ResolvedTenant } from '../organizations';
 import { deviceName, inspectRefreshToken, issueRefreshToken, revokeWithRefreshToken, rotateRefreshToken } from '../desktopSessions';
 
 const TOKEN_PATHS = new Set(['/api/auth/token', '/api/auth/refresh', '/api/auth/switch-tenant', '/api/auth/revoke']);
@@ -78,7 +78,8 @@ async function desktopCode(request: Request, env: Env): Promise<Response> {
     const body = await readBody(request);
     // Seconds since sign-in the session may be (the client asked for prompt=login).
     if (typeof body.max_age === 'number' && Date.now() - session.signedInAt > Math.max(0, body.max_age) * 1000) {
-      return pageAnswer({ error: 'login_required', error_description: 'Sign in again to authorize this client' }, 401);
+      return pageAnswer({ error: 'login_required', error_description: 'Sign in again to authorize this client', code: 'REAUTH_REQUIRED',
+                          message: 'Sign in again to authorize this client' }, 401);
     }
     const challenge = text(body.code_challenge);
     if (!challenge) return pageAnswer({ error: 'code_challenge is required' }, 400);
@@ -92,6 +93,8 @@ async function desktopCode(request: Request, env: Env): Promise<Response> {
     if (body.redirect_uri !== undefined && (!redirectUri || !allowedRedirectUri(env, redirectUri))) {
       return pageAnswer({ error: 'redirect_uri is not allowed' }, 400);
     }
+    // Authorizing a desktop is a sign-in: the personal organization and invitations by email are settled first.
+    await prepareMemberships(env, user);
     let tenantId: string | undefined;
     if (body.tenant_id) {
       const resolved = await resolveTenant(env, user, body.tenant_id as string);

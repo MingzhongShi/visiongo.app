@@ -1,5 +1,5 @@
 import type { Env } from '../types';
-import { allowRequest, json } from '../reliability';
+import { allowRequest, errorJson, json } from '../reliability';
 import { isPublicPath, localizedPath, stripLocalePath } from '../../shared/routing';
 
 const BROWSER_WRITE_PREFIXES = ['/api/auth/email/', '/api/auth/offline-', '/api/orgs/', '/api/admin/', '/api/account/'];
@@ -10,11 +10,13 @@ const STATIC_ASSET = /\.(svg|png|jpg|jpeg|gif|ico|webp|woff|woff2|ttf|css|js|jso
 const APP_PAGES = new Set(['/my', '/account', '/auth/desktop']);
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
-  "script-src 'self' https://accounts.google.com/gsi/client",
+  // Cloudflare Web Analytics: the beacon Cloudflare injects (if auto-inject is turned off in the
+  // dashboard these two sources are simply unused).
+  "script-src 'self' https://accounts.google.com/gsi/client https://static.cloudflareinsights.com",
   "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style",
   "img-src 'self' data: https:",
   "font-src 'self' data:",
-  "connect-src 'self' https://accounts.google.com/gsi/",
+  "connect-src 'self' https://accounts.google.com/gsi/ https://cloudflareinsights.com",
   "frame-src https://accounts.google.com/gsi/",
   "object-src 'none'",
   "base-uri 'self'",
@@ -29,10 +31,10 @@ export async function guardBrowserWrite(request: Request, env: Env, url: URL): P
   const originOnly = BROWSER_ORIGIN_ONLY.has(path);
   if (!originOnly && !(path === '/api/contact' || path === '/api/orgs' || BROWSER_WRITE_PREFIXES.some(prefix => path.startsWith(prefix)))) return null;
   const origin = request.headers.get('Origin');
-  if (origin && origin !== url.origin) return json({ error: 'Invalid request origin.' }, 403);
+  if (origin && origin !== url.origin) return errorJson('ORIGIN_INVALID', 'Invalid request origin.', 403);
   if (originOnly) return null;
   const address = request.headers.get('CF-Connecting-IP');
-  if (address && !await allowRequest(env, 'website-write', address, 30, 600)) return json({ error: 'Too many requests. Please retry later.' }, 429);
+  if (address && !await allowRequest(env, 'website-write', address, 30, 600)) return errorJson('RATE_LIMITED', 'Too many requests. Please retry later.', 429);
   return null;
 }
 
@@ -127,9 +129,9 @@ export async function serveSite(request: Request, env: Env, url: URL): Promise<R
     }
     const headers = new Headers(asset.headers);
     headers.set('X-Content-Type-Options', 'nosniff');
-    if (url.pathname.startsWith('/assets/') && !headers.has('Cache-Control')) {
-      headers.set('Cache-Control', 'public, max-age=31536000, immutable');
-    }
+    // /assets/* names carry a content hash: cache them for a year whatever the asset store says
+    // (Workers Assets answers max-age=0 when the Worker runs first).
+    if (url.pathname.startsWith('/assets/')) headers.set('Cache-Control', 'public, max-age=31536000, immutable');
     return new Response(asset.body, { status: asset.status, headers });
   }
 

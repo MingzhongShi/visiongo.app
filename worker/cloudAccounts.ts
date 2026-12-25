@@ -11,7 +11,7 @@
  * - usage: every active member; VisionCloud returns a member's own usage only.
  */
 import { createDesktopAccessToken } from './auth';
-import { requireDatabase } from './reliability';
+import { allowRequest, json, requireDatabase } from './reliability';
 import { loadOrganization, resolveTenant } from './organizations';
 import type { Env, TenantSummary, User } from './types';
 
@@ -27,13 +27,6 @@ const FORWARDED: Record<string, string[]> = {
   changes: ['site_id', 'cursor', 'limit'],
   report: ['month'],
 };
-
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
-  });
-}
 
 /**
  * VisionCloud base URL of this edition, or null when the edition has none.
@@ -60,15 +53,20 @@ async function tenantFor(env: Env, user: User, orgId: string): Promise<TenantSum
   return organization ? { tenant_id: organization.id, name: organization.name, type: organization.type, role: 'org_admin' } : null;
 }
 
+/** D1 allows at most 100 bound parameters per statement. */
+const IDS_PER_QUERY = 90;
+
 /** user_id -> display name and email of the users in a usage summary. */
-async function usageUsers(env: Env, ids: string[]): Promise<Record<string, { name: string; email: string }>> {
-  if (!ids.length) return {};
-  const placeholders = ids.map(() => '?').join(',');
-  const { results } = await requireDatabase(env).prepare(
-    `SELECT id, display_name, email FROM users WHERE id IN (${placeholders})`
-  ).bind(...ids).all<{ id: string; display_name: string | null; email: string }>();
+export async function usageUsers(env: Env, ids: string[]): Promise<Record<string, { name: string; email: string }>> {
+  const unique = [...new Set(ids.filter(id => typeof id === 'string' && id))];
   const users: Record<string, { name: string; email: string }> = {};
-  for (const row of results || []) users[row.id] = { name: row.display_name || row.email.split('@')[0], email: row.email };
+  for (let start = 0; start < unique.length; start += IDS_PER_QUERY) {
+    const chunk = unique.slice(start, start + IDS_PER_QUERY);
+    const { results } = await requireDatabase(env).prepare(
+      `SELECT id, display_name, email FROM users WHERE id IN (${chunk.map(() => '?').join(',')})`
+    ).bind(...chunk).all<{ id: string; display_name: string | null; email: string }>();
+    for (const row of results || []) users[row.id] = { name: row.display_name || row.email.split('@')[0], email: row.email };
+  }
   return users;
 }
 
@@ -119,15 +117,19 @@ export async function handleCloudAccountApi(request: Request, env: Env, url: URL
   return json({ ...body, viewer_is_admin: admin });
 }
 
-const REPORT_ATTEMPTS = [0, 500, 1500];  // delays before each attempt, ms
+/** Delays (ms) of the retries that run after the answer when the first report was not confirmed. */
+export const AI_REPORT_RETRY_DELAYS = [500, 1500];
+const REPORT_ATTEMPTS = [0, ...AI_REPORT_RETRY_DELAYS];  // delays before each attempt, ms
 const REPORT_TIMEOUT_MS = 4_000;
+/** An unconfirmed report is sent again at most this often when administrators open the organization. */
+const REPORT_RETRY_INTERVAL_S = 300;
 
 /**
  * Reports the organization's AI data authorization to VisionCloud (SDK credits
  * 3) with a token signed for the reporting administrator in that organization,
- * whose ai_data_authorized claim says the same. Retried a few times; a report
- * still unconfirmed is sent again when an administrator next opens the
- * organization (retryAiDataAuthorizationReport). True once VisionCloud
+ * whose ai_data_authorized claim says the same. Tried at each delay of attempts; a
+ * report still unconfirmed is sent again in the background when an administrator
+ * next opens the organization (retryAiDataAuthorizationReport). True once VisionCloud
  * confirmed the setting now saved; null when the edition has no VisionCloud.
  */
 export async function reportAiDataAuthorization(env: Env, user: User, orgId: string,
@@ -168,10 +170,18 @@ export async function reportAiDataAuthorization(env: Env, user: User, orgId: str
   return false;
 }
 
-/** Sends an unconfirmed report again; the organization row says whether one is pending. */
-export async function retryAiDataAuthorizationReport(env: Env, user: User, orgId: string,
+/**
+ * Whether VisionCloud confirmed the saved setting (null: no VisionCloud or nothing saved). While it is
+ * unconfirmed the report is sent again after the answer, at most every REPORT_RETRY_INTERVAL_S per
+ * organization, so opening the members list never waits for VisionCloud.
+ */
+export async function retryAiDataAuthorizationReport(env: Env, ctx: ExecutionContext, user: User, orgId: string,
                                                      organization: { ai_data_authorized_at?: string | null; ai_data_authorization_synced_at?: string | null }): Promise<boolean | null> {
   if (!cloudApiUrl(env) || !organization.ai_data_authorized_at) return null;
   if (organization.ai_data_authorization_synced_at && organization.ai_data_authorization_synced_at >= organization.ai_data_authorized_at) return true;
-  return reportAiDataAuthorization(env, user, orgId, [0]);  // one attempt: the page is waiting
+  if (await allowRequest(env, 'ai-data-report-retry', orgId, 1, REPORT_RETRY_INTERVAL_S)) {
+    ctx.waitUntil(reportAiDataAuthorization(env, user, orgId, [0])
+      .catch(() => console.warn(`[Cloud Accounts] AI data authorization retry for ${orgId} failed`)));
+  }
+  return false;
 }

@@ -48,10 +48,16 @@ function environment() {
            ASSETS: { fetch: async () => new Response('Not Found', { status: 404 }) } };
 }
 
+/** An account that has signed in before: it has its personal organization (made at sign-in). */
 function addUser(env, id, email, role = 'member') {
   const tenant = `vg_tenant_${id}`;
+  const at = '2026-01-01T00:00:00Z';
   env.DB.sqlite.prepare('INSERT INTO users (id, tenant_id, role, google_sub, auth_provider, email, display_name, created_at, last_login_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(`vg_usr_${id}`, tenant, role, `google-${id}`, 'google', email, id, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+    .run(`vg_usr_${id}`, tenant, role, `google-${id}`, 'google', email, id, at, at);
+  env.DB.sqlite.prepare("INSERT INTO organizations (id, name, type, status, created_by, created_at) VALUES (?, ?, 'personal', 'active', ?, ?)")
+    .run(tenant, id, `vg_usr_${id}`, at);
+  env.DB.sqlite.prepare("INSERT INTO organization_members (org_id, email, user_id, role, status, invited_by, created_at, joined_at, updated_at) VALUES (?, ?, ?, 'admin', 'active', NULL, ?, ?, ?)")
+    .run(tenant, email.toLowerCase(), `vg_usr_${id}`, at, at, at);
   return { id: `vg_usr_${id}`, tenant };
 }
 
@@ -63,9 +69,12 @@ async function cookieFor(userId) {
 async function call(env, path, { body, cookie, method } = {}) {
   const headers = { 'Content-Type': 'application/json' };
   if (cookie) headers.Cookie = cookie;
+  const pending = [];
   const response = await worker.fetch(new Request(`https://visiongo.app${path}`, {
     method: method || (body === undefined ? 'GET' : 'POST'), headers,
-    body: body === undefined ? undefined : JSON.stringify(body) }), env, { waitUntil() {} });
+    body: body === undefined ? undefined : JSON.stringify(body) }), env, { waitUntil(task) { pending.push(task); } });
+  // Work that runs after the answer (VisionCloud reports) finishes before the test goes on.
+  await Promise.all(pending);
   return { status: response.status, body: await response.json().catch(() => null) };
 }
 
@@ -725,20 +734,27 @@ test('a change of the AI data authorization is reported to VisionCloud with a ma
   }
 });
 
-test('an unconfirmed report is retried when an administrator opens the organization', async () => {
+test('an unconfirmed report is retried after the answer, at most every few minutes, when an administrator opens the organization', async () => {
   const { env, boss, orgId } = await creditsSetup();
   const cookie = await cookieFor(boss.id);
   const down = await withCloud(() => { throw new TypeError('fetch failed'); },
                                async () => call(env, `/api/orgs/${orgId}/ai-data-authorization`, { cookie, body: { authorized: true } }));
   assert.equal(down.result.status, 200);  // the setting is saved anyway
   assert.equal(down.result.body.organization.cloud_synced, false);
-  assert.equal(down.requests.length, 3);
+  assert.equal(down.requests.length, 3);  // one while the page waits, two after the answer
+  assert.ok(env.DB.sqlite.prepare("SELECT 1 FROM organization_events WHERE action = 'organization.ai_data_authorization_unconfirmed'").get());
+
+  // Opening the members list answers from the saved state and retries in the background.
   const refused = await withCloud(() => cloudJson({ error: 'tenant_access_denied' }, 403),
                                   async () => call(env, `/api/orgs/${orgId}/members`, { cookie }));
   assert.deepEqual([refused.result.body.organization.cloud_synced, refused.requests.length], [false, 1]);
+  const throttled = await withCloud(() => { throw new Error('not asked again so soon'); }, async () => call(env, `/api/orgs/${orgId}/members`, { cookie }));
+  assert.deepEqual([throttled.result.body.organization.cloud_synced, throttled.requests.length], [false, 0]);
+
+  env.DB.sqlite.exec('DELETE FROM request_limits');  // a few minutes later
   const back = await withCloud(() => cloudJson({ tenant_id: orgId, authorized: true, applied: true, retired_cards: 0, retired_skills: 0, withdrawn_shared_copies: 0 }),
                                async () => call(env, `/api/orgs/${orgId}/members`, { cookie }));
-  assert.equal(back.result.body.organization.cloud_synced, true);
+  assert.deepEqual([back.result.body.organization.cloud_synced, back.requests.length], [false, 1]);
   const again = await withCloud(() => { throw new Error('not asked again'); }, async () => call(env, `/api/orgs/${orgId}/members`, { cookie }));
   assert.deepEqual([again.result.body.organization.cloud_synced, again.requests.length], [true, 0]);
 });

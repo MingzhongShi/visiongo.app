@@ -10,55 +10,49 @@ export async function getUserByEmail(
   env: Env,
   email: string
 ): Promise<(User & { passwordHash?: string; passwordSalt?: string; passwordIterations?: number }) | null> {
-  requireDatabase(env);
+  const db = requireDatabase(env);
   const normalizedEmail = email.toLowerCase().trim();
 
-  if (env.DB) {
-    try {
-      const row = await env.DB.prepare(
-        'SELECT id, tenant_id, role, google_sub, github_id, auth_provider, email, display_name, avatar_url, password_hash, password_salt, password_iterations, session_version, created_at, last_login_at FROM users WHERE LOWER(email) = ? ORDER BY created_at, id LIMIT 1'
-      )
-        .bind(normalizedEmail)
-        .first<{
-          id: string;
-          tenant_id: string;
-          role: 'super_admin' | 'org_admin' | 'member';
-          google_sub: string | null;
-          github_id: string | null;
-          auth_provider: 'google' | 'github' | 'email' | null;
-          email: string;
-          display_name: string | null;
-          avatar_url: string | null;
-          password_hash: string | null;
-          password_salt: string | null;
-          password_iterations: number | null;
-          session_version: number | null;
-          created_at: string;
-          last_login_at: string;
-        }>();
+  const row = await db.prepare(
+    'SELECT id, tenant_id, role, google_sub, github_id, auth_provider, email, display_name, avatar_url, password_hash, password_salt, password_iterations, session_version, created_at, last_login_at FROM users WHERE LOWER(email) = ? ORDER BY created_at, id LIMIT 1'
+  )
+    .bind(normalizedEmail)
+    .first<{
+      id: string;
+      tenant_id: string;
+      role: 'super_admin' | 'org_admin' | 'member';
+      google_sub: string | null;
+      github_id: string | null;
+      auth_provider: 'google' | 'github' | 'email' | null;
+      email: string;
+      display_name: string | null;
+      avatar_url: string | null;
+      password_hash: string | null;
+      password_salt: string | null;
+      password_iterations: number | null;
+      session_version: number | null;
+      created_at: string;
+      last_login_at: string;
+    }>();
 
-      if (row) {
-        return {
-          id: row.id,
-          tenantId: row.tenant_id,
-          role: row.role,
-          googleSub: row.google_sub || undefined,
-          githubId: row.github_id || undefined,
-          authProvider: row.auth_provider || 'email',
-          email: row.email,
-          displayName: row.display_name || undefined,
-          avatarUrl: row.avatar_url || undefined,
-          passwordHash: row.password_hash || undefined,
-          passwordSalt: row.password_salt || undefined,
-          passwordIterations: row.password_iterations || LEGACY_PASSWORD_ITERATIONS,
-          sessionVersion: row.session_version || 0,
-          createdAt: row.created_at,
-          lastLoginAt: row.last_login_at,
-        };
-      }
-    } catch (err) {
-      throw err;
-    }
+  if (row) {
+    return {
+      id: row.id,
+      tenantId: row.tenant_id,
+      role: row.role,
+      googleSub: row.google_sub || undefined,
+      githubId: row.github_id || undefined,
+      authProvider: row.auth_provider || 'email',
+      email: row.email,
+      displayName: row.display_name || undefined,
+      avatarUrl: row.avatar_url || undefined,
+      passwordHash: row.password_hash || undefined,
+      passwordSalt: row.password_salt || undefined,
+      passwordIterations: row.password_iterations || LEGACY_PASSWORD_ITERATIONS,
+      sessionVersion: row.session_version || 0,
+      createdAt: row.created_at,
+      lastLoginAt: row.last_login_at,
+    };
   }
 
   return null;
@@ -79,92 +73,84 @@ export async function getOrCreateGitHubUser(
   env: Env,
   profile: GitHubProfile
 ): Promise<User> {
-  requireDatabase(env);
+  const db = requireDatabase(env);
   const now = new Date().toISOString();
   const githubId = String(profile.id);
   const email = (profile.email || `${profile.login}@users.noreply.github.com`).toLowerCase().trim();
   const displayName = profile.name || profile.login;
   const avatarUrl = profile.avatar_url;
 
-  if (env.DB) {
-    try {
-      const existing = await env.DB.prepare(
-        'SELECT id, tenant_id, role, google_sub, github_id, email, display_name, avatar_url, session_version, created_at, last_login_at FROM users WHERE github_id = ? OR (google_sub = ?)'
-      )
-        .bind(githubId, `github:${githubId}`)
-        .first<{
-          id: string;
-          tenant_id: string;
-          role: 'super_admin' | 'org_admin' | 'member';
-          google_sub: string | null;
-          github_id: string | null;
-          email: string;
-          display_name: string | null;
-          avatar_url: string | null;
-          session_version: number | null;
-          created_at: string;
-          last_login_at: string;
-        }>();
+  const existing = await db.prepare(
+    'SELECT id, tenant_id, role, google_sub, github_id, email, display_name, avatar_url, session_version, created_at, last_login_at FROM users WHERE github_id = ? OR (google_sub = ?)'
+  )
+    .bind(githubId, `github:${githubId}`)
+    .first<{
+      id: string;
+      tenant_id: string;
+      role: 'super_admin' | 'org_admin' | 'member';
+      google_sub: string | null;
+      github_id: string | null;
+      email: string;
+      display_name: string | null;
+      avatar_url: string | null;
+      session_version: number | null;
+      created_at: string;
+      last_login_at: string;
+    }>();
 
-      if (existing) {
-        await env.DB.prepare(
-          'UPDATE users SET last_login_at = ?, display_name = ?, avatar_url = ?, github_id = ? WHERE id = ?'
-        )
-          .bind(now, displayName, avatarUrl || existing.avatar_url, githubId, existing.id)
-          .run();
+  if (existing) {
+    await db.prepare(
+      'UPDATE users SET last_login_at = ?, display_name = ?, avatar_url = ?, github_id = ? WHERE id = ?'
+    )
+      .bind(now, displayName, avatarUrl || existing.avatar_url, githubId, existing.id)
+      .run();
 
-        return {
-          id: existing.id,
-          tenantId: existing.tenant_id,
-          role: existing.role,
-          githubId,
-          authProvider: 'github',
-          email: existing.email,
-          displayName,
-          avatarUrl: avatarUrl || existing.avatar_url || undefined,
-          createdAt: existing.created_at,
-          lastLoginAt: now,
-          sessionVersion: existing.session_version || 0,
-        };
-      }
+    return {
+      id: existing.id,
+      tenantId: existing.tenant_id,
+      role: existing.role,
+      githubId,
+      authProvider: 'github',
+      email: existing.email,
+      displayName,
+      avatarUrl: avatarUrl || existing.avatar_url || undefined,
+      createdAt: existing.created_at,
+      lastLoginAt: now,
+      sessionVersion: existing.session_version || 0,
+    };
+  }
 
-      if (profile.email) {
-        // The verified email of an account without GitHub links GitHub to it: one account per person.
-        const linked = await linkableAccount(env, email, 'github');
-        if (linked) {
-          await env.DB.prepare('UPDATE users SET github_id = ?, last_login_at = ?, avatar_url = COALESCE(avatar_url, ?) WHERE id = ?')
-            .bind(githubId, now, avatarUrl || null, linked.id).run();
-          return { ...linked, githubId, lastLoginAt: now };
-        }
-      }
-
-      const newUserId = `vg_usr_${crypto.randomUUID().slice(0, 12)}`;
-      const tenantId = `vg_tenant_${crypto.randomUUID().slice(0, 12)}`;
-      const syntheticSub = `github:${githubId}`;
-      await env.DB.prepare(
-        'INSERT INTO users (id, tenant_id, role, google_sub, github_id, auth_provider, email, display_name, avatar_url, created_at, last_login_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-      )
-        .bind(newUserId, tenantId, 'member', syntheticSub, githubId, 'github', email, displayName, avatarUrl || null, now, now)
-        .run();
-
-      return {
-        id: newUserId,
-        tenantId,
-        role: 'member',
-        githubId,
-        authProvider: 'github',
-        email,
-        displayName,
-        avatarUrl,
-        createdAt: now,
-        lastLoginAt: now,
-      };
-    } catch (err) {
-      throw err;
+  if (profile.email) {
+    // The verified email of an account without GitHub links GitHub to it: one account per person.
+    const linked = await linkableAccount(env, email, 'github');
+    if (linked) {
+      await db.prepare('UPDATE users SET github_id = ?, last_login_at = ?, avatar_url = COALESCE(avatar_url, ?) WHERE id = ?')
+        .bind(githubId, now, avatarUrl || null, linked.id).run();
+      return { ...linked, githubId, lastLoginAt: now };
     }
   }
 
-  throw new Error('Identity persistence unavailable');
+  const newUserId = `vg_usr_${crypto.randomUUID().slice(0, 12)}`;
+  const tenantId = `vg_tenant_${crypto.randomUUID().slice(0, 12)}`;
+  const syntheticSub = `github:${githubId}`;
+  await db.prepare(
+    'INSERT INTO users (id, tenant_id, role, google_sub, github_id, auth_provider, email, display_name, avatar_url, created_at, last_login_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  )
+    .bind(newUserId, tenantId, 'member', syntheticSub, githubId, 'github', email, displayName, avatarUrl || null, now, now)
+    .run();
+
+  return {
+    id: newUserId,
+    tenantId,
+    role: 'member',
+    githubId,
+    authProvider: 'github',
+    email,
+    displayName,
+    avatarUrl,
+    createdAt: now,
+    lastLoginAt: now,
+  };
 }
 
 /**
@@ -188,134 +174,120 @@ export async function getOrCreateUser(
   env: Env,
   profile: GoogleProfile
 ): Promise<User> {
-  requireDatabase(env);
+  const db = requireDatabase(env);
   const now = new Date().toISOString();
 
-  if (env.DB) {
-    try {
-      const existing = await env.DB.prepare(
-        'SELECT id, tenant_id, role, google_sub, email, display_name, avatar_url, session_version, created_at, last_login_at FROM users WHERE google_sub = ?'
-      )
-        .bind(profile.sub)
-        .first<{
-          id: string;
-          tenant_id: string;
-          role: 'super_admin' | 'org_admin' | 'member';
-          google_sub: string;
-          email: string;
-          display_name: string | null;
-          avatar_url: string | null;
-          session_version: number | null;
-          created_at: string;
-          last_login_at: string;
-        }>();
+  const existing = await db.prepare(
+    'SELECT id, tenant_id, role, google_sub, email, display_name, avatar_url, session_version, created_at, last_login_at FROM users WHERE google_sub = ?'
+  )
+    .bind(profile.sub)
+    .first<{
+      id: string;
+      tenant_id: string;
+      role: 'super_admin' | 'org_admin' | 'member';
+      google_sub: string;
+      email: string;
+      display_name: string | null;
+      avatar_url: string | null;
+      session_version: number | null;
+      created_at: string;
+      last_login_at: string;
+    }>();
 
-      if (existing) {
-        await env.DB.prepare(
-          'UPDATE users SET last_login_at = ?, display_name = ?, avatar_url = ? WHERE id = ?'
-        )
-          .bind(now, profile.name || existing.display_name, profile.picture || existing.avatar_url, existing.id)
-          .run();
+  if (existing) {
+    await db.prepare(
+      'UPDATE users SET last_login_at = ?, display_name = ?, avatar_url = ? WHERE id = ?'
+    )
+      .bind(now, profile.name || existing.display_name, profile.picture || existing.avatar_url, existing.id)
+      .run();
 
-        return {
-          id: existing.id,
-          tenantId: existing.tenant_id,
-          role: existing.role,
-          googleSub: existing.google_sub,
-          authProvider: 'google',
-          email: existing.email,
-          displayName: profile.name || existing.display_name || undefined,
-          avatarUrl: profile.picture || existing.avatar_url || undefined,
-          createdAt: existing.created_at,
-          lastLoginAt: now,
-          sessionVersion: existing.session_version || 0,
-        };
-      }
-
-      // The verified email of an account without Google links Google to it: one account per person.
-      const linked = await linkableAccount(env, profile.email, 'google');
-      if (linked) {
-        await env.DB.prepare('UPDATE users SET google_sub = ?, last_login_at = ?, avatar_url = COALESCE(avatar_url, ?) WHERE id = ?')
-          .bind(profile.sub, now, profile.picture || null, linked.id).run();
-        return { ...linked, googleSub: profile.sub, lastLoginAt: now };
-      }
-
-      // Create new user with internal UUID
-      const newUserId = `vg_usr_${crypto.randomUUID().slice(0, 12)}`;
-      const tenantId = `vg_tenant_${crypto.randomUUID().slice(0, 12)}`;
-      await env.DB.prepare(
-        'INSERT INTO users (id, tenant_id, role, google_sub, auth_provider, email, display_name, avatar_url, created_at, last_login_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-      )
-        .bind(newUserId, tenantId, 'member', profile.sub, 'google', profile.email, profile.name || null, profile.picture || null, now, now)
-        .run();
-
-      return {
-        id: newUserId,
-        tenantId,
-        role: 'member',
-        googleSub: profile.sub,
-        authProvider: 'google',
-        email: profile.email,
-        displayName: profile.name,
-        avatarUrl: profile.picture,
-        createdAt: now,
-        lastLoginAt: now,
-      };
-    } catch (err) {
-      throw err;
-    }
+    return {
+      id: existing.id,
+      tenantId: existing.tenant_id,
+      role: existing.role,
+      googleSub: existing.google_sub,
+      authProvider: 'google',
+      email: existing.email,
+      displayName: profile.name || existing.display_name || undefined,
+      avatarUrl: profile.picture || existing.avatar_url || undefined,
+      createdAt: existing.created_at,
+      lastLoginAt: now,
+      sessionVersion: existing.session_version || 0,
+    };
   }
 
-  throw new Error('Identity persistence unavailable');
+  // The verified email of an account without Google links Google to it: one account per person.
+  const linked = await linkableAccount(env, profile.email, 'google');
+  if (linked) {
+    await db.prepare('UPDATE users SET google_sub = ?, last_login_at = ?, avatar_url = COALESCE(avatar_url, ?) WHERE id = ?')
+      .bind(profile.sub, now, profile.picture || null, linked.id).run();
+    return { ...linked, googleSub: profile.sub, lastLoginAt: now };
+  }
+
+  // Create new user with internal UUID
+  const newUserId = `vg_usr_${crypto.randomUUID().slice(0, 12)}`;
+  const tenantId = `vg_tenant_${crypto.randomUUID().slice(0, 12)}`;
+  await db.prepare(
+    'INSERT INTO users (id, tenant_id, role, google_sub, auth_provider, email, display_name, avatar_url, created_at, last_login_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  )
+    .bind(newUserId, tenantId, 'member', profile.sub, 'google', profile.email, profile.name || null, profile.picture || null, now, now)
+    .run();
+
+  return {
+    id: newUserId,
+    tenantId,
+    role: 'member',
+    googleSub: profile.sub,
+    authProvider: 'google',
+    email: profile.email,
+    displayName: profile.name,
+    avatarUrl: profile.picture,
+    createdAt: now,
+    lastLoginAt: now,
+  };
 }
 
 /**
  * Loads a user by their internal UUID from D1.
  */
 export async function getUserById(env: Env, userId: string): Promise<User | null> {
-  requireDatabase(env);
-  if (env.DB) {
-    try {
-      const row = await env.DB.prepare(
-        'SELECT id, tenant_id, role, google_sub, github_id, auth_provider, email, display_name, avatar_url, session_version, created_at, last_login_at FROM users WHERE id = ?'
-      )
-        .bind(userId)
-        .first<{
-          id: string;
-          tenant_id: string;
-          role: 'super_admin' | 'org_admin' | 'member';
-          google_sub: string | null;
-          github_id: string | null;
-          auth_provider: 'google' | 'github' | 'email' | null;
-          email: string;
-          display_name: string | null;
-          avatar_url: string | null;
-          session_version: number | null;
-          created_at: string;
-          last_login_at: string;
-        }>();
+  const db = requireDatabase(env);
+  const row = await db.prepare(
+    'SELECT id, tenant_id, role, google_sub, github_id, auth_provider, email, display_name, avatar_url, session_version, created_at, last_login_at FROM users WHERE id = ?'
+  )
+    .bind(userId)
+    .first<{
+      id: string;
+      tenant_id: string;
+      role: 'super_admin' | 'org_admin' | 'member';
+      google_sub: string | null;
+      github_id: string | null;
+      auth_provider: 'google' | 'github' | 'email' | null;
+      email: string;
+      display_name: string | null;
+      avatar_url: string | null;
+      session_version: number | null;
+      created_at: string;
+      last_login_at: string;
+    }>();
 
-      if (row) {
-        // Reject historical sessions minted by the removed unauthenticated demo endpoint.
-        if (row.github_id === 'gh_demo_1092834' || row.google_sub === 'github:gh_demo_1092834') return null;
-        return {
-          id: row.id,
-          tenantId: row.tenant_id,
-          role: row.role,
-          googleSub: row.google_sub || undefined,
-          githubId: row.github_id || undefined,
-          authProvider: row.auth_provider || 'google',
-          email: row.email,
-          displayName: row.display_name || undefined,
-          avatarUrl: row.avatar_url || undefined,
-          createdAt: row.created_at,
-          lastLoginAt: row.last_login_at,
-          sessionVersion: row.session_version || 0,
-        };
-      }
-    } catch (err) {
-      throw err;
-    }
+  if (row) {
+    // Reject historical sessions minted by the removed unauthenticated demo endpoint.
+    if (row.github_id === 'gh_demo_1092834' || row.google_sub === 'github:gh_demo_1092834') return null;
+    return {
+      id: row.id,
+      tenantId: row.tenant_id,
+      role: row.role,
+      googleSub: row.google_sub || undefined,
+      githubId: row.github_id || undefined,
+      authProvider: row.auth_provider || 'google',
+      email: row.email,
+      displayName: row.display_name || undefined,
+      avatarUrl: row.avatar_url || undefined,
+      createdAt: row.created_at,
+      lastLoginAt: row.last_login_at,
+      sessionVersion: row.session_version || 0,
+    };
   }
 
   return null;

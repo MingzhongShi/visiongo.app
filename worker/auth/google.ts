@@ -15,7 +15,8 @@ export async function verifyGoogleIdToken(
   }
 
   try {
-    const res = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`);
+    const res = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`,
+                            { signal: AbortSignal.timeout(8000) });
     if (!res.ok) {
       console.warn(`[Auth] Google token verification failed: HTTP ${res.status}`);
       return null;

@@ -54,17 +54,38 @@ async function handleRequest(request: Request, env: Env, ctx: ExecutionContext):
   return serveSite(request, env, url);
 }
 
-/** Expired one-use records, then queued contact inquiries. */
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Expired one-use records, old desktop refresh tokens, then queued contact inquiries. Each job runs on
+ * its own, so one failing (e.g. the mail service) does not stop the others.
+ */
 async function cleanUp(env: Env): Promise<void> {
+  const db = env.DB!;
   const now = Date.now();
-  await env.DB!.batch([
-    env.DB!.prepare('DELETE FROM github_oauth_states WHERE expires_at <= ?').bind(now),
-    env.DB!.prepare('DELETE FROM request_limits WHERE expires_at <= ?').bind(now),
-    env.DB!.prepare('DELETE FROM email_verification_codes WHERE expires_at <= ?').bind(now),
-    env.DB!.prepare('DELETE FROM desktop_auth_code_redemptions WHERE expires_at <= ?').bind(now),
-  ]);
-  await dispatchInquiries(env);
-  await forwardInquiries(env).catch(() => console.error('[Contact] Cloud forward unavailable'));
+  const dayAgo = new Date(now - DAY_MS).toISOString();
+  const jobs: [string, () => Promise<unknown>][] = [
+    ['expired records', () => db.batch([
+      db.prepare('DELETE FROM github_oauth_states WHERE expires_at <= ?').bind(now),
+      db.prepare('DELETE FROM request_limits WHERE expires_at <= ?').bind(now),
+      db.prepare('DELETE FROM email_verification_codes WHERE expires_at <= ?').bind(now),
+      db.prepare('DELETE FROM desktop_auth_code_redemptions WHERE expires_at <= ?').bind(now),
+    ])],
+    // Refresh tokens: expired a day ago, and used ones a day after rotation (past the reuse grace; a copy
+    // presented later is refused as unknown instead of ending the sign-in). The first token of each
+    // sign-in stays, as it records when that computer signed in.
+    ['desktop refresh tokens', () => db.batch([
+      db.prepare('DELETE FROM desktop_refresh_tokens WHERE expires_at < ?').bind(dayAgo),
+      db.prepare(`DELETE FROM desktop_refresh_tokens WHERE used_at IS NOT NULL AND used_at < ?
+                    AND created_at > (SELECT MIN(f.created_at) FROM desktop_refresh_tokens f WHERE f.family_id = desktop_refresh_tokens.family_id)`)
+        .bind(dayAgo),
+    ])],
+    ['inquiry notifications', () => dispatchInquiries(env)],
+    ['inquiry Cloud forward', () => forwardInquiries(env)],
+  ];
+  for (const [name, job] of jobs) {
+    try { await job(); } catch { console.error(`[Cleanup] ${name} failed`); }
+  }
 }
 
 export default {

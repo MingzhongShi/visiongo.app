@@ -9,6 +9,14 @@ export function json(data: unknown, status = 200): Response {
   return Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
 }
 
+/**
+ * An error answer with a stable code the pages translate (auth-error codes such as CODE_EXPIRED);
+ * `error` keeps the readable text earlier clients show.
+ */
+export function errorJson(code: string, error: string, status: number): Response {
+  return json({ error, code, message: error }, status);
+}
+
 // Only a keyed digest is stored; the counter never contains email or raw IP.
 export async function allowRequest(env: Env, scope: string, subject: string, limit: number, seconds: number): Promise<boolean> {
   const db = requireDatabase(env);

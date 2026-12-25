@@ -14,7 +14,7 @@ export async function registerUserWithEmail(
   password: string,
   displayName?: string
 ): Promise<{ user?: User; error?: string }> {
-  requireDatabase(env);
+  const db = requireDatabase(env);
   const normalizedEmail = email.toLowerCase().trim();
   const existing = await getUserByEmail(env, normalizedEmail);
   if (existing) {
@@ -42,31 +42,10 @@ export async function registerUserWithEmail(
     lastLoginAt: now,
   };
 
-  if (env.DB) {
-    try {
-      const syntheticSub = `email:${normalizedEmail}`;
-      await env.DB.prepare(
-        'INSERT INTO users (id, tenant_id, role, google_sub, auth_provider, email, display_name, password_hash, password_salt, password_iterations, created_at, last_login_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-      )
-        .bind(
-          newUserId,
-          tenantId,
-          'member',
-          syntheticSub,
-          'email',
-          normalizedEmail,
-          finalDisplayName,
-          hash,
-          salt,
-          PASSWORD_ITERATIONS,
-          now,
-          now
-        )
-        .run();
-    } catch (err) {
-      throw err;
-    }
-  }
+  await db.prepare(
+    'INSERT INTO users (id, tenant_id, role, google_sub, auth_provider, email, display_name, password_hash, password_salt, password_iterations, created_at, last_login_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  ).bind(newUserId, tenantId, 'member', `email:${normalizedEmail}`, 'email', normalizedEmail, finalDisplayName,
+         hash, salt, PASSWORD_ITERATIONS, now, now).run();
 
   return { user: newUser };
 }
@@ -92,21 +71,18 @@ export async function loginUserWithEmail(
   }
 
   const now = new Date().toISOString();
-  if (env.DB) {
-    if (iterations < PASSWORD_ITERATIONS) {
-      // Upgrade the stored hash now that the password is known.
-      const salt = generateSalt();
-      const upgraded = await hashPassword(password, salt, PASSWORD_ITERATIONS);
-      await env.DB.prepare('UPDATE users SET password_hash = ?, password_salt = ?, password_iterations = ? WHERE id = ?')
-        .bind(upgraded, salt, PASSWORD_ITERATIONS, userRecord.id).run();
-    }
-    try {
-      await env.DB.prepare('UPDATE users SET last_login_at = ? WHERE id = ?')
-        .bind(now, userRecord.id)
-        .run();
-    } catch {
-      // Ignore update error
-    }
+  const db = requireDatabase(env);
+  if (iterations < PASSWORD_ITERATIONS) {
+    // Upgrade the stored hash now that the password is known.
+    const salt = generateSalt();
+    const upgraded = await hashPassword(password, salt, PASSWORD_ITERATIONS);
+    await db.prepare('UPDATE users SET password_hash = ?, password_salt = ?, password_iterations = ? WHERE id = ?')
+      .bind(upgraded, salt, PASSWORD_ITERATIONS, userRecord.id).run();
+  }
+  try {
+    await db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').bind(now, userRecord.id).run();
+  } catch {
+    // The sign-in stands even if the last-login time cannot be recorded.
   }
   userRecord.lastLoginAt = now;
 
