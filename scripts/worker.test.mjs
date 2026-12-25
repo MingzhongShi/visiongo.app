@@ -659,11 +659,15 @@ test('the scheduled cleanup drops old refresh tokens and runs every job even whe
   insert.run('middle', 'f1', 'u', 't', at(-4 * day), at(26 * day), at(-4 * day));
   insert.run('recent', 'f1', 'u', 't', at(-60000), at(30 * day), at(-1000));
   insert.run('live', 'f1', 'u', 't', at(-1000), at(30 * day), null);
+  // A long sign-in: its first token expired long ago but records when the computer signed in.
+  insert.run('signin', 'f2', 'u', 't', at(-60 * day), at(-30 * day), at(-59 * day));
+  insert.run('stale', 'f2', 'u', 't', at(-59 * day), at(-29 * day), at(-58 * day));
+  insert.run('current', 'f2', 'u', 't', at(-2 * day), at(28 * day), null);
   env.DB.sqlite.exec('DROP TABLE github_oauth_states');  // the first job fails
   const pending = [];
   await worker.scheduled({}, env, { waitUntil(task) { pending.push(task); } });
   await Promise.all(pending);
-  assert.deepEqual(env.DB.sqlite.prepare('SELECT jti FROM desktop_refresh_tokens ORDER BY created_at').all().map(row => row.jti), ['first', 'recent', 'live']);
+  assert.deepEqual(env.DB.sqlite.prepare('SELECT jti FROM desktop_refresh_tokens ORDER BY created_at').all().map(row => row.jti), ['signin', 'first', 'middle', 'current', 'recent', 'live']);
 });
 
 test('Google verification gives up after a timeout', async () => {
