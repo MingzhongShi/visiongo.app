@@ -2,20 +2,24 @@
  * Server-side types and provider interfaces for Cloudflare Worker.
  */
 
-export type SupportedProduct = 'visionstudio' | 'visionruntime' | 'visionedge';
+/** Product of the download page: since 6.2 Studio, Runtime and Edge ship as one VisionAgent package. */
+export type SupportedProduct = 'visionagent';
 
-export const SUPPORTED_DOWNLOAD_PRODUCTS: readonly SupportedProduct[] = [
-  'visionstudio',
-  'visionruntime',
-  'visionedge',
-] as const;
+/**
+ * Product names accepted in /api/releases/:product and /api/download/:product/:assetId:
+ * visionagent and the three names of the earlier per-product page (old links still work).
+ */
+export const SUPPORTED_DOWNLOAD_PRODUCTS: readonly string[] = ['visionagent', 'visionstudio', 'visionruntime', 'visionedge'] as const;
 
-export function isValidProduct(product: string): product is SupportedProduct {
-  return (SUPPORTED_DOWNLOAD_PRODUCTS as readonly string[]).includes(product.toLowerCase());
+export function isValidProduct(product: string): boolean {
+  return SUPPORTED_DOWNLOAD_PRODUCTS.includes(product.toLowerCase());
 }
 
 export type PlatformType = 'windows' | 'linux' | 'macos' | 'generic';
 export type ArchitectureType = 'x64' | 'arm64' | 'universal' | 'unknown';
+/** package: VisionAgent installer/archive; inference: optional GPU inference runtime; other: anything else. */
+export type AssetKind = 'package' | 'inference' | 'other';
+export type PackageVariant = 'cpu' | 'gpu';
 
 export interface ReleaseAsset {
   id: string;
@@ -24,40 +28,25 @@ export interface ReleaseAsset {
   contentType: string;
   platform: PlatformType;
   arch: ArchitectureType;
+  kind: AssetKind;
+  variant?: PackageVariant;
   digest?: string;
-  downloadUrl: string; // Internal API download proxy URL
+  /** Public URL of the .sha256 sidecar, when the release has one. */
+  checksumUrl?: string;
+  /** Counting redirect /api/download/visionagent/:id (302 to browserUrl). */
+  downloadUrl: string;
+  /** Public GitHub download URL of the asset. */
+  browserUrl: string;
 }
 
 export interface ProductRelease {
   product: SupportedProduct;
-  version: string; // e.g. "v1.2.0"
+  version: string; // e.g. "v6.2.0"
   name: string;
   publishedAt: string;
   description: string;
   prerelease: boolean;
   assets: ReleaseAsset[];
-}
-
-export interface ReleaseProvider {
-  getProductReleases(product: SupportedProduct, includePrereleases?: boolean): Promise<ProductRelease[]>;
-  getAllReleases(includePrereleases?: boolean): Promise<Record<SupportedProduct, ProductRelease[]>>;
-}
-
-export interface DownloadStreamResult {
-  stream: ReadableStream;
-  filename: string;
-  contentType: string;
-  size?: number;
-  status?: number;
-  contentRange?: string;
-  contentLength?: number;
-  version?: string;
-  platform?: PlatformType;
-  arch?: ArchitectureType;
-}
-
-export interface DownloadProvider {
-  getDownloadStream(product: SupportedProduct, assetId: string, range?: string | null): Promise<DownloadStreamResult | null>;
 }
 
 export interface AnalyticsDataPoint {
@@ -99,7 +88,8 @@ export interface User {
 export interface UserDownloadRecord {
   id: string;
   userId: string;
-  product: SupportedProduct;
+  /** visionagent; rows written before 6.2 hold visionstudio, visionruntime or visionedge. */
+  product: string;
   version: string;
   assetName: string;
   downloadedAt: string;
@@ -124,12 +114,12 @@ export interface Env {
   DEFAULT_LOCALE?: string;
   DOWNLOADS_ANALYTICS?: AnalyticsEngineDataset;
   DOWNLOAD_ANALYTICS_SECRET?: string;
+  /** Optional; only raises the GitHub API rate limit. The releases repository is public. */
   GITHUB_RELEASE_TOKEN?: string;
-  GITHUB_ORG?: string;
-  VISIONSTUDIO_REPO?: string;
-  VISIONRUNTIME_REPO?: string;
-  VISIONEDGE_REPO?: string;
+  /** Public GitHub repository (owner/repo) of official releases; default MingzhongShi/VisionAgent-Releases. */
+  RELEASES_REPO?: string;
   CONTACT_EMAIL_TO?: string;
+  /** Seconds the release list is cached (default 600, clamped to 60..86400). */
   DOWNLOADS_CACHE_TTL_SEC?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;

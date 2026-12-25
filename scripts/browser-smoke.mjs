@@ -11,7 +11,8 @@ page.on('pageerror', error => errors.push(error.message));
 page.on('console', message => { if (message.type() === 'error' && /Hydration|Minified React|hydrated/.test(message.text())) errors.push(message.text()); });
 await page.route('**/api/auth/**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(route.request().url().endsWith('/config') ? { googleClientId: null, githubClientId: null } : { user: null }) }));
 let mode = 'error';
-await page.route('**/api/releases?*', route => route.fulfill({ status: mode === 'error' ? 503 : 200, contentType: 'application/json', body: JSON.stringify({ success: mode !== 'error', releases: { visionstudio: mode === 'empty' ? [] : [{ product: 'visionstudio', version: 'v1.0', name: 'Test release', publishedAt: '2026-10-14T00:00:00Z', description: 'Test release notes', prerelease: false, assets: [{ id: '42', name: 'studio-linux-arm64.tar.gz', platform: 'linux', arch: 'arm64', size: 1048576, downloadUrl: '/api/download/visionstudio/42' }] }], visionruntime: [], visionedge: [] } }) }));
+const smokeAsset = (id, name, platform, variant, kind = 'package') => ({ id, name, platform, arch: 'x64', kind, variant, size: 1048576, downloadUrl: `/api/download/visionagent/${id}`, browserUrl: `https://github.com/MingzhongShi/VisionAgent-Releases/releases/download/v1.0/${name}` });
+await page.route('**/api/releases?*', route => route.fulfill({ status: mode === 'error' ? 503 : 200, contentType: 'application/json', body: JSON.stringify({ success: mode !== 'error', releases: mode === 'empty' ? [] : [{ product: 'visionagent', version: 'v1.0', name: 'Test release', publishedAt: '2026-10-14T00:00:00Z', description: '# Test release notes', prerelease: false, assets: [smokeAsset('41', 'VisionAgent-1.0-linux-x86_64-cpu.tar.gz', 'linux', 'cpu'), smokeAsset('42', 'VisionAgent-1.0-linux-x86_64-gpu.tar.gz', 'linux', 'gpu'), smokeAsset('43', 'VisionAgent-Setup-1.0-cpu.exe', 'windows', 'cpu'), smokeAsset('44', 'VisionAgent-inference-cuda12.6-linux-x86_64.tar.gz', 'linux', undefined, 'inference')] }] }) }));
 let contactStatus = 503;
 const submissions = [];
 await page.route('**/api/contact', async route => {
@@ -25,7 +26,7 @@ try {
     await page.goto(`${siteUrl}/zh`);
     await page.getByRole('heading', { level: 1 }).waitFor();
     await page.waitForFunction(() => document.querySelector('img')?.complete);
-    assert.ok(await page.getByRole('link', { name: '下载 VisionStudio', exact: true }).isVisible());
+    assert.ok(await page.getByRole('link', { name: '下载 VisionAgent', exact: true }).isVisible());
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `overflow at ${width}`);
     await page.screenshot({ path: `${qaDir}/home-zh-${width}.png`, fullPage: true });
   }
@@ -48,12 +49,15 @@ try {
   await page.getByText('暂时无法获取发行版本，请重试。').first().waitFor();
   mode = 'ready'; await page.getByRole('button', { name: '重新加载' }).first().click();
   await page.getByRole('combobox').first().waitFor();
-  const studio = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'VisionStudio', exact: true }) });
-  await studio.getByRole('combobox', { name: '系统、架构与安装包' }).selectOption('42');
-  assert.equal(await studio.getByRole('link', { name: '下载所选安装包' }).getAttribute('href'), '/api/download/visionstudio/42');
-  await studio.getByRole('button', { name: '更新日志与版本说明' }).click();
-  await page.getByRole('dialog').waitFor(); await page.keyboard.press('Escape');
-  mode = 'empty'; await page.getByRole('checkbox').check(); await page.getByText('当前通道暂无已发布版本。').first().waitFor();
+  const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'VisionAgent', exact: true }) });
+  await card.getByRole('button', { name: 'Linux', exact: true }).click();
+  // Two candidates (CPU and GPU): nothing is preselected.
+  assert.equal(await card.getByRole('link', { name: '下载所选安装包' }).count(), 0);
+  await card.getByRole('button', { name: 'GPU 版（NVIDIA 显卡）' }).click();
+  assert.equal(await card.getByRole('link', { name: '下载所选安装包' }).getAttribute('href'), '/api/download/visionagent/42');
+  await card.getByRole('button', { name: '版本说明与历史版本' }).click();
+  await page.getByRole('dialog').waitFor(); await page.keyboard.press('Escape'); assert.equal(await page.getByRole('dialog').count(), 0);
+  mode = 'empty'; await page.reload(); await page.getByText('当前通道暂无已发布版本。').first().waitFor();
   await page.goto(`${siteUrl}/zh/contact`);
   await page.getByLabel('姓名 *', { exact: true }).fill('Test Engineer');
   await page.getByLabel('邮箱 *', { exact: true }).fill('engineer@example.com');

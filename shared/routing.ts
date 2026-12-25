@@ -6,7 +6,7 @@ export function stripLocalePath(path: string): string {
 
 export function isPublicPath(path: string): boolean {
   const plain = stripLocalePath(path);
-  return routes.some(route => route.path === plain) || /^\/downloads\/(visionstudio|visionruntime|visionedge)(\/[^/]+)?$/.test(plain);
+  return routes.some(route => route.path === plain) || /^\/downloads\/(visionagent|visionstudio|visionruntime|visionedge)(\/[^/]+)?$/.test(plain);
 }
 
 // Base for parsing site-relative paths only; never emitted.
