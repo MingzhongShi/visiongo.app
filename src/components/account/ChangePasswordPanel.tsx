@@ -16,6 +16,7 @@ export const ChangePasswordPanel: React.FC<{ zh: boolean }> = ({ zh }) => {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [repeat, setRepeat] = useState('');
+  const [signOutDesktops, setSignOutDesktops] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
@@ -41,11 +42,14 @@ export const ChangePasswordPanel: React.FC<{ zh: boolean }> = ({ zh }) => {
     if (next !== repeat) { setError(changePasswordPanelText(zh).theNewPasswords); return; }
     setBusy(true);
     try {
-      const result = await settle(api('/api/account/password', { current_password: current, new_password: next }));
+      const result = await settle(api('/api/account/password', {
+        current_password: current, new_password: next, ...(signOutDesktops ? { revoke_desktop_sessions: true } : {}),
+      }));
       if (!result.ok) { setError(apiErrorText(zh, result, changePasswordPanelText(zh).couldNotChange)); return; }
       setCurrent(''); setNext(''); setRepeat('');
       setHasPassword(true);
-      setDone(changePasswordPanelText(zh).passwordChangedOther);
+      setDone(signOutDesktops ? changePasswordPanelText(zh).passwordChangedDesktopsOut : changePasswordPanelText(zh).passwordChangedOther);
+      setSignOutDesktops(false);
     } finally {
       setBusy(false);
     }
@@ -66,6 +70,11 @@ export const ChangePasswordPanel: React.FC<{ zh: boolean }> = ({ zh }) => {
       <input type="password" autoComplete="new-password" required value={repeat} onChange={event => setRepeat(event.target.value)}
              aria-label={changePasswordPanelText(zh).repeatTheNew} placeholder={changePasswordPanelText(zh).repeatTheNew} className={input} />
       </div>
+      <label className="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
+        <input type="checkbox" checked={signOutDesktops} onChange={event => setSignOutDesktops(event.target.checked)}
+               className="h-4 w-4 accent-emerald-600 dark:accent-emerald-400" />
+        {changePasswordPanelText(zh).signOutDesktops}
+      </label>
       {error && <Alert tone="error">{error}</Alert>}
       {done && <Alert tone="success">{done}</Alert>}
       <button type="submit" disabled={busy} className={ui.primary}>

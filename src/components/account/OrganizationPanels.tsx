@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Building2, Check, Download, Plus, ShieldCheck, Trash2, User, UserPlus, Users } from 'lucide-react';
+import { Building2, Check, Download, MailOpen, Plus, ShieldCheck, Trash2, User, UserPlus, Users } from 'lucide-react';
 import { Alert, Panel, api, ui } from './ui';
 import { useAction } from './useOrgResource';
 import { apiErrorText, settle } from '../../i18n/text/apiErrors';
@@ -60,6 +60,43 @@ export const OrganizationPicker: React.FC<{
         </label>
       )}
     </div>
+  );
+};
+
+/** Organizations that invited this account: it joins one only after accepting (shown while any are pending). */
+export const InvitationsPanel: React.FC<{ zh: boolean; orgs: OrganizationsState }> = ({ zh, orgs }) => {
+  const text = organizationPanelsText(zh);
+  const { busy, error, notice, setNotice, run } = useAction(zh, text.operationFailed, orgs.reload);
+  if (!orgs.invitations.length && !error && !notice) return null;
+  return (
+    <Panel icon={<MailOpen className="h-4 w-4 text-zinc-400" />} title={text.invitationsTitle} description={text.invitationsHint}>
+      {error && <Alert tone="error">{error}</Alert>}
+      {notice && <Alert tone="success">{notice}</Alert>}
+      <ul className="space-y-2">
+        {orgs.invitations.map(invitation => (
+          <li key={invitation.org_id} className={ui.row}>
+            <div className="min-w-0">
+              <div className="truncate text-zinc-900 dark:text-zinc-100">{invitation.name}</div>
+              <div className="text-xs text-zinc-500">{text.invitedAs(roleLabel(invitation.role, zh))}</div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button type="button" disabled={busy} className={ui.primary}
+                      onClick={() => void run(() => api('/api/orgs/invitations/accept', { org_id: invitation.org_id }),
+                                              () => setNotice(text.joined(invitation.name)))}>
+                {text.accept}
+              </button>
+              <button type="button" disabled={busy} className={ui.small}
+                      onClick={() => {
+                        if (!window.confirm(text.confirmDecline(invitation.name))) return;
+                        void run(() => api('/api/orgs/invitations/decline', { org_id: invitation.org_id }));
+                      }}>
+                {text.decline}
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Panel>
   );
 };
 
@@ -163,9 +200,11 @@ export const OrganizationDetail: React.FC<{ zh: boolean; org: OrgChoice; platfor
               const email = inviteEmail.trim();
               void run(() => api(`${base}/members`, { email, role: inviteRole }), data => {
                 setInviteEmail('');
+                // An existing account is invited and joins after accepting; an email without an account joins on sign-up.
                 setNotice(data.member?.status === 'active'
-                  ? (organizationPanelsText(zh).hasJoined(email))
-                  : (organizationPanelsText(zh).hasNo(email)));
+                  ? organizationPanelsText(zh).hasJoined(email)
+                  : data.has_account ? organizationPanelsText(zh).invitationSent(email)
+                  : organizationPanelsText(zh).hasNo(email));
               });
             }}>
               <input type="email" required value={inviteEmail} onChange={event => setInviteEmail(event.target.value)}
@@ -190,7 +229,11 @@ export const OrganizationDetail: React.FC<{ zh: boolean; org: OrgChoice; platfor
                     {member.display_name && <div className="truncate font-mono text-xs text-zinc-500">{member.email}</div>}
                   </div>
                   <div className="flex items-center gap-2">
-                    {member.status === 'invited' && <span className={`${ui.badge} border-amber-500/40 text-amber-700 dark:border-amber-500/30 dark:text-amber-300`}>{organizationPanelsText(zh).noAccountYet}</span>}
+                    {member.status === 'invited' && (
+                      <span className={`${ui.badge} border-amber-500/40 text-amber-700 dark:border-amber-500/30 dark:text-amber-300`}>
+                        {member.user_id ? organizationPanelsText(zh).awaitingAcceptance : organizationPanelsText(zh).noAccountYet}
+                      </span>
+                    )}
                     <select value={member.role} disabled={busy} aria-label={organizationPanelsText(zh).roleOf(member.email)}
                             onChange={event => void run(() => api(`${base}/members/role`, { email: member.email, role: event.target.value }))}
                             className="rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-xs text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">

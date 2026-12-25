@@ -104,6 +104,8 @@ export const DesktopAuthPage: React.FC = () => {
     const response = await settle(api<{ code?: string; error?: string }>('/api/auth/desktop-code', {
       code_challenge: params.codeChallenge,
       code_challenge_method: params.codeChallengeMethod || 'S256',
+      // The server checks the return address and binds it into the code.
+      redirect_uri: params.redirectUri,
       ...(tenantId ? { tenant_id: tenantId } : {}),
       // Five minutes, the lifetime of the code itself.
       ...(params.reauth ? { max_age: 300 } : {}),

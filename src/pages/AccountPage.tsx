@@ -26,7 +26,7 @@ import { BugReportsPanel } from '../components/account/BugReportsPanel';
 import { ChangesPanel } from '../components/account/ChangesPanel';
 import { MonthlyReportPanel } from '../components/account/MonthlyReportPanel';
 import { DesktopSessionsPanel, type DesktopSession } from '../components/account/DesktopSessionsPanel';
-import { OrganizationDetail, OrganizationPicker, PlatformOrganizationsPanel } from '../components/account/OrganizationPanels';
+import { InvitationsPanel, OrganizationDetail, OrganizationPicker, PlatformOrganizationsPanel } from '../components/account/OrganizationPanels';
 import { PlatformAdminPanel } from '../components/account/PlatformAdminPanel';
 import { Alert, Panel, ui } from '../components/account/ui';
 import { roleLabel, useOrganizations, type OrgChoice } from '../components/account/useOrganizations';
@@ -331,6 +331,7 @@ const Account: React.FC<{ zh: boolean; user: AuthUser; logout: () => Promise<Aut
         {(current.id === 'organization' || current.id === 'credits') && (
           <>
             {orgs.error && <Alert tone="error">{orgs.error}</Alert>}
+            <InvitationsPanel zh={zh} orgs={orgs} />
             <Panel icon={<Building2 className="h-4 w-4 text-zinc-400" />} title={accountPageText(zh).currentOrganization}
                    description={accountPageText(zh).everythingBelowApplies}>
               <OrganizationPicker zh={zh} orgs={orgs} selected={orgId} onSelect={selectOrg} />
@@ -396,6 +397,8 @@ const Overview: React.FC<{
         </div>
         <button type="button" onClick={() => go('security')} className={ui.secondary}>{accountPageText(zh).signInSecurity}</button>
       </div>
+
+      <InvitationsPanel zh={zh} orgs={orgs} />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {tile('organization', Users, accountPageText(zh).organizationMembers,
