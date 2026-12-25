@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the China edition from a clean checkout of origin/main on the encrypted
-# disk and ships only the files the service runs (no source) to ibm-rs240-lan202.
+# disk and ships only the files the service runs (no source) to DEPLOY_HOST (an ssh
+# alias, default ibm-rs240-lan202) into ~/DEPLOY_DIR (default VISIONGO/visiongo.app).
 #
 # - The build runs in a git worktree under /srv/secure/build/website-cn-<time>
 #   (never /tmp, which is not encrypted) and is removed afterwards.
@@ -60,7 +61,10 @@ mkdir -p "$BUILD/.tmp"
 # Runs on the host with the archive on stdin. $1: site directory, $2: backups to keep.
 REMOTE_SCRIPT=$(cat <<'REMOTE'
 set -euo pipefail
+mkdir -p -m 700 "$HOME/$1"
 cd "$HOME/$1"
+mkdir -p -m 700 data
+[ -x runtime/bin/node ] || echo "warning: runtime/bin/node is missing; install Node 24 there before starting the service" >&2
 mkdir -p -m 700 ../visiongo.app-backups
 if [ -f data/website.sqlite ]; then
   runtime/bin/node -e '
@@ -74,6 +78,7 @@ fi
   rm -f -- "$old" && echo "pruned: $old"
 done
 tar -xzf - --no-same-owner --no-overwrite-dir dist server-build deploy migrations package.json
+sed -i -e "s#@SERVICE_USER@#$(id -un)#g" -e "s#@APP_DIR@#$PWD#g" deploy/visiongo-website.service
 echo "unpacked into $PWD"
 REMOTE
 )

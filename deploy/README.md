@@ -77,3 +77,13 @@ curl http://127.0.0.1:8600/api/health
 
 Never restore an older database backup over newer customer data, and never copy
 data between this database and Cloudflare D1.
+
+## Deploying to another host
+
+`DEPLOY_HOST=<ssh alias> DEPLOY_DIR=<dir under the account's home> deploy/deploy-cn.sh` ships the
+same build to any host. The unit file is rendered on the host with the deploying account
+(`User=`/`Group=`) and the site directory (`WorkingDirectory`, `DATABASE_PATH`, `ReadWritePaths`).
+A new host needs, before the first start: Node 24 at `<site>/runtime/bin/node`, `<site>/.env`
+(mode 0600) holding the secrets listed in `.env.example` (copied by the user, never by a script),
+the database at `<site>/data/website.sqlite` (or an empty `data/` for a fresh one), and the
+public nginx proxying the domain to `127.0.0.1:8600` with `proxy_set_header X-Real-IP $remote_addr;`.
