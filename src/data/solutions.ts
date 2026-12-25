@@ -48,7 +48,7 @@ export const getSolutions = (locale: SupportedLocale = 'en'): Solution[] => {
       shortDescription: zh ? '结合规则形态学过滤与可选 AI 检测节点，平衡复杂纹理判别与可控阈值。' : 'Combine rule-based morphology filtering with optional AI inspection nodes to handle complex textures within controllable bounds.',
       fullDescription: zh
         ? '面向划痕、污渍、异物、缺胶等表面异常，逐步检查灰度直方图、ROI 掩膜与连通域指标，并按需接入在 VisionStudio 标注训练的 AI 分类/分割模型作为辅助判别节点，同时保留规则阈值作为最终放行门限。'
-        : 'For scratches, contamination, foreign particles, and adhesive continuity checks, inspect intensity histograms, ROI masks, and connected-region features step by step. Optionally pair desktop-annotated AI models trained via VisionWeb with explicit rule-based acceptance gates.',
+        : 'For scratches, contamination, foreign particles, and adhesive continuity checks, inspect intensity histograms, ROI masks, and connected-region features step by step. Optionally add AI classification or segmentation models annotated and trained in VisionStudio as assisting nodes, while rule-based thresholds stay the final acceptance gate.',
       industry: zh ? '核心检测任务 · 缺陷与特征分析' : 'Core Vision Task · Defect & Region Analysis',
       pipeline: zh
         ? ['多区域 ROI 掩膜', '滤波与形态学', '连通域 / AI 节点', '面积数量阈值', '分选控制边界']
@@ -102,7 +102,7 @@ export const getSolutions = (locale: SupportedLocale = 'en'): Solution[] => {
       shortDescription: zh ? '面向机加工螺纹、卡簧装配、防错防漏与标签一致性，并与工位 PLC 严格联锁。' : 'Inspection for machined threads, clip seating, poka-yoke assembly verification, and label alignment interlocked with station PLCs.',
       fullDescription: zh
         ? '汽车零部件工位强调零误放与与现有 PLC 控制器的可靠握手。VisionRuntime 通过 Siemens S7、Mitsubishi SLMP、Omron FINS 或 EtherNet/IP 与产线协同执行本地判定，现场遇到参数漂移时还可通过 9 位码远程只读诊断协作。'
-        : 'Automotive stations require deterministic pass/fail signaling and tight PLC handshakes. VisionRuntime coordinates natively over Siemens S7, Mitsubishi SLMP, Omron FINS, or EtherNet/IP for offline local execution, while VisionEdge and VisionRelay allow 9-digit read-only remote diagnostics when troubleshooting.',
+        : 'Automotive stations require deterministic pass/fail signaling and tight PLC handshakes. VisionRuntime coordinates natively over Siemens S7, Mitsubishi SLMP, Omron FINS, or EtherNet/IP for local execution, and when parameters drift on site, a 9-digit code allows read-only remote diagnostics.',
       industry: zh ? '行业场景 · 汽车部件与总成制造' : 'Industry · Automotive & Precision Manufacturing',
       pipeline: zh
         ? ['PLC 硬触发取图', '几何装配防错', '倒角/螺纹测量', 'S7 / SLMP / FINS 联锁', '9 位码远程只读支持']
@@ -114,6 +114,3 @@ export const getSolutions = (locale: SupportedLocale = 'en'): Solution[] => {
     },
   ];
 };
-export const SOLUTIONS_EN = getSolutions('en');
-export const SOLUTIONS_ZH = getSolutions('zh');
-export const SOLUTIONS = SOLUTIONS_EN;

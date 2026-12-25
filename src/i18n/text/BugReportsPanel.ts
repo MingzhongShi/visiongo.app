@@ -6,9 +6,6 @@ export const bugReportsPanelText = bilingual({
     description: 'Problems your stations reported to VISIONGO, and how far each has come.',
     none: 'No problem has been reported from this organization.',
     couldNotLoad: 'Could not load the reported problems',
-    problem: 'Problem',
-    status: 'Status',
-    updated: 'Updated',
     fixedIn: (version: string) => `Fixed in ${version}`,
     by: (name: string) => `by ${name}`,
     status_: (value: string) => ({
@@ -21,9 +18,6 @@ export const bugReportsPanelText = bilingual({
     description: '本组织工位向 VISIONGO 提交的问题，以及每个问题处理到哪一步。',
     none: '本组织还没有提交过问题。',
     couldNotLoad: '问题列表加载失败',
-    problem: '问题',
-    status: '状态',
-    updated: '更新时间',
     fixedIn: (version: string) => `已在 ${version} 修复`,
     by: (name: string) => `提交人 ${name}`,
     status_: (value: string) => ({

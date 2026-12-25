@@ -3,10 +3,13 @@ import type { SupportedLocale } from '../types/i18n';
 
 function createProduct(id: Product['id'], locale: SupportedLocale): Product {
   const zh = locale === 'zh';
+  // The samples only sketch what each product checks; they are not the real file formats.
+  const sketch = zh ? '示意片段，非完整配置格式' : 'Illustrative excerpt, not the complete file format';
   const definitions = {
     visionstudio: {
       name: 'VisionStudio',
       action: 'Build',
+      icons: ['Workflow', 'Layers', 'Cpu'],
       color: '#34d399',
       role: zh ? '可视化工程工作台' : 'Engineering workspace',
       tagline: zh ? '可视化编排、样本标注与节点级调试环境' : 'Visual workflow design, annotation and node-level debugging',
@@ -21,10 +24,10 @@ function createProduct(id: Product['id'], locale: SupportedLocale): Product {
       deployment: zh ? '工程工作站；系统与架构以发行包为准' : 'Engineering workstation; OS and architecture depend on the package',
       connectivity: zh ? '本地离线可用；在线登录、云端 AI 建议与模型训练按需连接' : 'Works offline locally; online sign-in, cloud AI advice and training connect only when enabled',
       sample: {
-        filename: 'workflow.recipe.json',
+        filename: 'workflow-sketch.json',
         language: 'json',
         code: `{
-  "schema": "visiongo.workflow/v1",
+  "_note": "${zh ? '示意片段，非完整 workflow.json 格式' : 'Illustrative excerpt, not the complete workflow.json format'}",
   "name": "connector-pin-inspection",
   "nodes": [
     { "id": "cam_1", "op": "camera.acquire", "trigger": "hardware" },
@@ -39,6 +42,7 @@ function createProduct(id: Product['id'], locale: SupportedLocale): Product {
     visionruntime: {
       name: 'VisionRuntime',
       action: 'Run',
+      icons: ['Cpu', 'Shield', 'Package'],
       color: '#22d3ee',
       role: zh ? '现场执行引擎' : 'Local execution runtime',
       tagline: zh ? '离线自治的产线检测与设备控制服务' : 'Offline-capable local inspection and device control service',
@@ -53,10 +57,10 @@ function createProduct(id: Product['id'], locale: SupportedLocale): Product {
       deployment: zh ? '现场执行设备；驱动与计算后端按实际配置确认' : 'Local execution device; confirm drivers and compute backends for your configuration',
       connectivity: zh ? '核心检测完全支持离线运行，无强制外网依赖' : 'Core inspection runs fully offline with no mandatory internet dependency',
       sample: {
-        filename: 'runtime-contract.json',
+        filename: 'runtime-sketch.json',
         language: 'json',
         code: `{
-  "schema": "visiongo.runtime.deploy/v1",
+  "_note": "${sketch}",
   "transport": "local-ipc",
   "recipe_version": "2026.11.0-rc2",
   "safety_boundary": {
@@ -71,6 +75,7 @@ function createProduct(id: Product['id'], locale: SupportedLocale): Product {
     visionedge: {
       name: 'VisionEdge',
       action: 'Assist',
+      icons: ['Layers', 'ShieldCheck', 'Package'],
       color: '#a78bfa',
       role: zh ? '边缘网关' : 'Edge gateway',
       tagline: zh ? '统一现场联网出入与本地控制审批边界' : 'Unified on-site gateway and local control approval boundary',
@@ -85,10 +90,10 @@ function createProduct(id: Product['id'], locale: SupportedLocale): Product {
       deployment: zh ? '现场边缘设备；部署条件请咨询工程团队' : 'On-site edge device; consult engineering about deployment requirements',
       connectivity: zh ? '局域网连接本地站点；可选上行连接 VisionCloud' : 'Connects locally over LAN; optional uplink to VisionCloud when enabled',
       sample: {
-        filename: 'edge-policy.json',
+        filename: 'edge-sketch.json',
         language: 'json',
         code: `{
-  "schema": "visiongo.edge.policy/v1",
+  "_note": "${sketch}",
   "cloud_uplink": "optional",
   "control_boundary": {
     "cloud_can_execute_directly": false,
@@ -102,6 +107,7 @@ function createProduct(id: Product['id'], locale: SupportedLocale): Product {
     visioncloud: {
       name: 'VisionCloud',
       action: 'Extend',
+      icons: ['Sparkles', 'Layers', 'Shield'],
       color: '#fbbf24',
       role: zh ? '云端建议与分析' : 'Cloud advice and analysis',
       tagline: zh ? '按组织隔离的可选 AI 辅助分析与额度服务' : 'Optional per-organization AI workflow advice and usage service',
@@ -111,15 +117,15 @@ function createProduct(id: Product['id'], locale: SupportedLocale): Product {
         : 'When your project enables connected assistance, VisionCloud provides AI workflow advice, diagnostic suggestions and organization-isolated credit tracking. AI data authorization is off by default and must be explicitly enabled by an organization administrator; disconnecting never interrupts local production.',
       features: zh ? ['可选 AI 工程建议', '按组织隔离的数据与额度', 'AI 数据授权默认关闭'] : ['Optional AI engineering advice', 'Per-organization data and credit isolation', 'AI data authorization off by default'],
       details: zh
-        ? ['联网时为检测流程的设计与调试提供 AI 建议；不联网时其他产品照常工作。', '按组织汇总用量与分析结果，数据和额度在组织之间相互隔离，可在账户中心查看流水。', '云端不具备直接控制现场设备的路径，且组织 AI 数据使用默认关闭，由管理员随时开关。']
+        ? ['联网时为检测流程的设计与调试提供 AI 建议；不联网时其他产品照常工作。', '按组织汇总用量与分析结果，数据和额度在组织之间相互隔离，可在账号页面查看流水。', '云端不具备直接控制现场设备的路径，且组织 AI 数据使用默认关闭，由管理员随时开关。']
         : ['When connected, AI advice helps design and debug inspection workflows; without it the other products work as usual.', 'Usage and analysis are kept per organization, with data and credits separated between organizations and visible in the account ledger.', 'The cloud has no direct execution path to factory equipment, and AI data authorization defaults to off under administrator control.'],
       deployment: zh ? '在线服务，无本地安装包' : 'Online service, no local installer',
       connectivity: zh ? '需互联网访问；本地应用可按需随时断开' : 'Requires internet access; local applications remain independent when offline',
       sample: {
-        filename: 'organization-policy.json',
+        filename: 'organization-sketch.json',
         language: 'json',
         code: `{
-  "schema": "visiongo.identity.tenant/v1",
+  "_note": "${sketch}",
   "tenant_type": "enterprise",
   "ai_data_authorized": false,
   "credits": { "isolation": "per_organization", "ledger": "auditable" },
@@ -144,7 +150,7 @@ function createProduct(id: Product['id'], locale: SupportedLocale): Product {
     keyCapabilities: definition.features.map((title, index) => ({
       title,
       description: definition.details[index],
-      icon: ['Workflow', 'Cpu', 'Shield'][index],
+      icon: definition.icons[index],
     })),
     architectureRole: definition.role,
     deploymentTarget: definition.deployment,
@@ -157,5 +163,3 @@ export const PRODUCTS_EN: Record<string, Product> = Object.fromEntries(ids.map(i
 export const PRODUCTS_ZH: Record<string, Product> = Object.fromEntries(ids.map(id => [id, createProduct(id, 'zh')]));
 export const getProducts = (locale: SupportedLocale = 'en'): Product[] => ids.map(id => createProduct(id, locale));
 export const getProduct = (slug: string, locale: SupportedLocale = 'en'): Product => (locale === 'zh' ? PRODUCTS_ZH : PRODUCTS_EN)[slug] || createProduct('visionstudio', locale);
-export const PRODUCTS = PRODUCTS_EN;
-export const PRODUCT_LIST = getProducts();

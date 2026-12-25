@@ -63,7 +63,7 @@ end`,
     quickstartSteps: [
       { step: '01', title: '安装匹配版本的安装包', desc: '按工程机与工控机操作系统和 CPU 架构分别获取 VisionStudio 与 VisionRuntime。' },
       { step: '02', title: '启动本地 Runtime', desc: '接入生产触发前，先确认相机驱动、设备权限及 VisionRuntime 本地服务连通。' },
-      { step: '03', title: '连接 Studio 工作区', desc: '配置 Studio 指向本机或局域网 Runtime，导入代表性合格/异常样本进行离线验证。' },
+      { step: '03', title: '连接 Studio 工作台', desc: '配置 Studio 指向本机或局域网 Runtime，导入代表性合格/异常样本进行离线验证。' },
       { step: '04', title: '核验指标后上线放行', desc: '检查各节点输出、ROI 坐标、单帧耗时与 PLC 安全联锁，再将版本快照设为生效状态。' },
     ],
     goToDownloads: '前往下载中心',

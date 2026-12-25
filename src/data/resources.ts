@@ -7,9 +7,11 @@ const entries: Array<{
   title: [string, string];
   summary: [string, string];
   content: [string, string];
+  /** When the article was first published (from the site's history). */
+  date: string;
 }> = [
   {
-    slug: 'getting-started', category: 'tutorial', title: ['Getting Started with VisionStudio and VisionRuntime', '开始使用 VisionStudio 与 VisionRuntime'],
+    slug: 'getting-started', date: '2026-10-15', category: 'tutorial', title: ['Getting Started with VisionStudio and VisionRuntime', '开始使用 VisionStudio 与 VisionRuntime'],
     summary: ['Choose packages, connect the runtime and validate your first inspection workflow.', '从选择发行包、连接 Runtime 到验证第一个检测流程。'],
     content: [
 `## 1. Choose compatible packages
@@ -30,7 +32,7 @@ Check error paths, expected results and execution costs on your own hardware. Ke
 [Download software](/downloads)
 `,
 `## 1. 选择兼容的安装包
-分别为工程工作站和执行设备选择适合操作系统、CPU 架构的 VisionStudio 与 VisionRuntime 安装包。阅读版本说明和随包安装文档，不要仅凭版本号推断兼容性。
+分别为工程工作站和执行设备选择适合操作系统、CPU 架构的 VisionStudio 与 VisionRuntime 安装包。阅读更新说明和随包安装文档，不要仅凭版本号推断兼容性。
 
 ## 2. 准备本地 Runtime
 按照当前发行包文档安装并启动 VisionRuntime。在接入相机或生产设备前，检查设备权限、驱动和 Runtime 通信状态。
@@ -48,7 +50,7 @@ Check error paths, expected results and execution costs on your own hardware. Ke
 `],
   },
   {
-    slug: 'workflow-debugging', category: 'troubleshooting', title: ['Debugging an Inspection Workflow', '调试检测工作流'],
+    slug: 'workflow-debugging', date: '2026-10-15', category: 'troubleshooting', title: ['Debugging an Inspection Workflow', '调试检测工作流'],
     summary: ['Inspect node data, ROI settings and execution costs before changing a workflow.', '先检查节点数据、ROI 与执行耗时，再调整流程。'],
     content: [
 `## Start with the input
@@ -77,7 +79,7 @@ Re-run normal and abnormal samples after adjusting a node. Confirm the expected 
 `],
   },
   {
-    slug: 'local-deployment', category: 'architecture', title: ['Planning a Local Deployment', '规划本地部署'],
+    slug: 'local-deployment', date: '2026-10-15', category: 'architecture', title: ['Planning a Local Deployment', '规划本地部署'],
     summary: ['Define execution, connectivity and control requirements for each station.', '为每个工位明确执行、联网与控制要求。'],
     content: [
 `## Separate engineering and execution
@@ -106,7 +108,7 @@ VisionStudio 是工程与交互工作台；VisionRuntime 负责检测、设备�
 `],
   },
   {
-    slug: 'sdk-contracts', category: 'architecture', title: ['Understanding SDK Contract Boundaries', '了解 SDK 契约边界'],
+    slug: 'sdk-contracts', date: '2026-10-15', category: 'architecture', title: ['Understanding SDK Contract Boundaries', '了解 SDK 契约边界'],
     summary: ['Understand the shared contract source and compatibility workflow.', '了解公共契约源与兼容性变更流程。'],
     content: [
 `## A shared contract source
@@ -135,7 +137,7 @@ SDK 定义 VISIONGO 应用之间的公共数据契约。C++ DTO 头文件由 JSO
 `],
   },
   {
-    slug: 'feasibility-checklist',
+    slug: 'feasibility-checklist', date: '2026-11-28',
     category: 'checklist',
     title: ['Machine Vision Feasibility Evaluation Checklist', '工业视觉工程可行性评估清单'],
     summary: ['Confirm optics, sample variation, cycle budget, and PLC handshake requirements before project kickoff.', '项目启动前核对光学条件、样本差异、节拍约束与 PLC 通信接口需求。'],
@@ -170,7 +172,7 @@ Document who approves parameter updates, what happens when the line is running, 
 `],
   },
   {
-    slug: 'ai-assisted-tuning',
+    slug: 'ai-assisted-tuning', date: '2026-11-28',
     category: 'architecture',
     title: ['AI-Assisted Diagnostics & L1/L2 Control Governance', 'AI 辅助调优与 L1/L2 安全治理边界'],
     summary: ['How VISIONGO isolates AI parameter exploration in L1 trials and enforces named L2 approval before production changes.', '了解 VISIONGO 如何通过 L1 隔离试运行与 L2 工程师确认保障现场可控与可回滚。'],
@@ -201,7 +203,7 @@ VisionCloud 与 AI 助手默认以 L0 只读方式工作，仅通过 SDK 契约�
 `],
   },
   {
-    slug: 'plc-integration-guide',
+    slug: 'plc-integration-guide', date: '2026-11-28',
     category: 'tutorial',
     title: ['Industrial Camera & PLC Protocol Integration Guide', '工业相机与 PLC 通信协议集成指南'],
     summary: ['Overview of GenICam cameras, Siemens S7, Mitsubishi SLMP, Omron FINS, Modbus, OPC UA, and MQTT in VisionRuntime.', '梳理 VisionRuntime 中 GenICam 相机采集及 S7、SLMP、FINS、Modbus、OPC UA 与 MQTT 的接入要点。'],
@@ -233,6 +235,14 @@ VisionRuntime 支持标准 GenICam、GigE Vision 与 USB3 Vision 相机。联合
   },
 ];
 
+/** Reading time from the text itself: about 400 Chinese characters or 200 English words a minute. */
+const readTime = (content: string, zh: boolean) => {
+  const minutes = zh
+    ? Math.max(1, Math.round((content.match(/[\u3400-\u9fff]/g)?.length ?? 0) / 400))
+    : Math.max(1, Math.round(content.split(/\s+/).filter(Boolean).length / 200));
+  return zh ? `约 ${minutes} 分钟` : `${minutes} min read`;
+};
+
 export const getResourceArticles = (locale: SupportedLocale = 'en'): ResourceArticle[] => entries.map(entry => {
   const index = locale === 'zh' ? 1 : 0;
   return {
@@ -242,12 +252,10 @@ export const getResourceArticles = (locale: SupportedLocale = 'en'): ResourceArt
     category: entry.category,
     title: entry.title[index],
     summary: entry.summary[index],
-    date: '2026-11-28',
-    readTime: locale === 'zh' ? '约 4 分钟' : '4 min read',
+    date: entry.date,
+    readTime: readTime(entry.content[index], locale === 'zh'),
     author: 'VISIONGO Engineering',
     tags: ['VisionStudio', 'VisionRuntime'],
     contentMarkdown: entry.content[index],
   };
 });
-export const RESOURCE_ARTICLES_EN = getResourceArticles('en');
-export const RESOURCE_ARTICLES_ZH = getResourceArticles('zh');
