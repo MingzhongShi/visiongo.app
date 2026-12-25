@@ -47,7 +47,7 @@ website 修改后两个版本都要部署，并在回复中分别说明结果；
   4. 重启要 sudo，脚本只打印命令，由用户在主机上执行（`sudo systemctl restart visiongo-website`，并检查 `curl http://127.0.0.1:8600/api/health` 与 `journalctl -u visiongo-website`）。
 - **国际版**（GitHub + Cloudflare）：
   1. 提交并推送到 GitHub（提交由用户执行时，等用户推送后再部署）；
-  2. 合入 `main` 后 GitHub Actions（`.github/workflows/deploy.yml`）先执行 `wrangler d1 migrations apply visiongo_db --remote`，再 `wrangler deploy`；手动部署时按同样顺序执行；
+  2. 带新迁移的 PR，合并前先把迁移应用到 D1（`wrangler d1 migrations apply visiongo_db --remote`，或经用户的 Cloudflare 连接执行）；GitHub Actions 的部署令牌没有 D1 权限，合入 `main` 后只执行 `wrangler deploy`；
   3. 访问 `https://visiongo.app/api/health` 确认正常。
 - 不得把较旧的数据库备份恢复到较新的客户数据上。
 

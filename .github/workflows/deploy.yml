@@ -50,17 +50,8 @@ jobs:
       - name: Typecheck, build, verify SEO and run Worker regressions
         run: pnpm test
 
-      # New code may read tables or columns that only a migration creates, so the
-      # D1 migrations (database_name in wrangler.jsonc) are applied before the deploy.
-      # Already applied migrations are skipped; a failing migration stops the deploy.
-      - name: Apply D1 migrations
-        if: github.ref == 'refs/heads/main'
-        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3.15.0
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: d1 migrations apply visiongo_db --remote
-
+      # D1 migrations are NOT applied here: the deploy token has no D1 permission (code 7403).
+      # A PR that adds a migration must have it applied to visiongo_db before it is merged.
       - name: Deploy to Cloudflare Workers
         if: github.ref == 'refs/heads/main'
         uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3.15.0
