@@ -17,11 +17,11 @@ export const navbarText = bilingual({
   },
   zh: {
     mainNavigation: '主导航',
-    myAccount: '我的账户',
+    myAccount: '我的账号',
     signIn: '登录',
     toggleNavigation: '切换导航',
     mobileNavigation: '移动导航',
-    contactEngineering: '联系技术团队',
+    contactEngineering: '联系工程团队',
     developers: '开发者中心',
     downloads: '软件下载',
     products: '产品矩阵',

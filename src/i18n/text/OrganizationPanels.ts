@@ -1,4 +1,4 @@
-import { bilingual } from '../bilingual';
+import { bilingual, plural } from '../bilingual';
 
 export const organizationPanelsText = bilingual({
   en: {
@@ -60,23 +60,23 @@ export const organizationPanelsText = bilingual({
     activate: 'Activate',
     chooseOfCount: (count: number) => `Choose (${count})`,
     youAre: (name: string | number) => `You are a member of ${name}. Its administrators manage members and data settings; ask them to add people or change roles.`,
-    peopleAdmins: (count: string | number, admins: string | number) => `${count} people, ${admins} admins. Members sign in to VisionStudio with the same account and choose this organization.`,
+    peopleAdmins: (count: string | number, admins: string | number) => `${count} ${plural(count, 'person', 'people')}, ${admins} ${plural(admins, 'admin', 'admins')}. Members sign in to VisionStudio with the same account and choose this organization.`,
     hasJoined: (email: string | number) => `${email} has joined.`,
-    hasNo: (email: string | number) => `${email} has no account yet; they join when they sign up with this email.`,
+    hasNo: (email: string | number) => `${email} has no account yet; they join when they sign up with this email. While this site cannot send email, ask a platform administrator to issue them a sign-up code or create the account.`,
     roleOf: (email: string | number) => `Role of ${email}`,
     remove: (email: string | number) => `Remove ${email}`,
     removeFrom: (email: string | number) => `Remove ${email} from the organization?`,
     firstAdmin: (myEmail: string | number) => `First admin (empty: you, ${myEmail})`,
     inTotal: (count: string | number) => `${count} in total. Members of a suspended one cannot use it.`,
-    memberCount: (count: string | number) => `${count} members`,
+    memberCount: (count: string | number) => `${count} ${plural(count, 'member', 'members')}`,
     confirmSuspend: (name: string | number) => `Suspend ${name}?`,
   },
   zh: {
     personal: '个人',
     enterprise: '企业',
-    loadingOrganizations: '正在读取组织…',
+    loadingOrganizations: '正在加载组织…',
     currentOrganization: '当前组织',
-    platformAdminOther: '平台管理：查看其他企业组织',
+    platformAdminOther: '平台管理员：查看其他企业组织',
     otherOrganizations: '其他企业组织',
     suspendedSuffix: '（已停用）',
     couldNotLoad: '无法读取成员',
@@ -132,7 +132,7 @@ export const organizationPanelsText = bilingual({
     youAre: (name: string | number) => `你是「${name}」的成员。成员和数据授权由该组织的管理员管理；需要加人或改权限时请联系管理员。`,
     peopleAdmins: (count: string | number, admins: string | number) => `共 ${count} 人，其中管理员 ${admins} 人。成员用同一账号在 VisionStudio 登录并选择本组织。`,
     hasJoined: (email: string | number) => `${email} 已加入组织。`,
-    hasNo: (email: string | number) => `${email} 还没有账号，已记下邀请：对方用这个邮箱注册后自动加入。本站暂不能发邮件时，请到“平台管理 → 账号管理”为他生成注册验证码或直接创建账号。`,
+    hasNo: (email: string | number) => `${email} 还没有账号，已记下邀请：对方用这个邮箱注册后自动加入。本站暂不能发邮件时，请联系平台管理员为他生成注册验证码或直接创建账号。`,
     roleOf: (email: string | number) => `${email} 的角色`,
     remove: (email: string | number) => `移除 ${email}`,
     removeFrom: (email: string | number) => `确定将 ${email} 移出组织？`,

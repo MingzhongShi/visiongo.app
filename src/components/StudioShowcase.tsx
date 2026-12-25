@@ -47,7 +47,7 @@ export const StudioShowcase: React.FC<{ initialTab?: TabId; compact?: boolean }>
           })}
         </div>
         {tab !== 'workflow' && (
-          <span className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400">{tx.schematicBadge}</span>
+          <span className="text-[11px] text-zinc-500 dark:text-zinc-400">{tx.schematicBadge}</span>
         )}
       </div>
 

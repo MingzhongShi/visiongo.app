@@ -54,7 +54,7 @@ export const desktopAuthPageText = bilingual({
     donePortal: '授权成功，正在返回管理后台…',
     doneStudio: '授权成功，正在返回 VisionStudio…',
     closeTab: '如果浏览器没有自动关闭本标签页，可以直接关闭。',
-    loadingOrgs: '正在读取你所在的组织…',
+    loadingOrgs: '正在加载你所在的组织…',
     chooseOrg: '选择本次登录使用的组织：',
     personal: '个人',
     admin: '管理员',

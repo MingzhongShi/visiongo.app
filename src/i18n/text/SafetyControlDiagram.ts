@@ -29,7 +29,7 @@ export const safetyControlDiagramText = bilingual({
     badge: '交互式架构示意图',
     boundaryNodes: [
       { app: 'VisionStudio', zone: '工程工作站', role: '编排工作流、查看参数/脚本 Diff、批准 L2 修改提议', tone: 'emerald' },
-      { app: 'VisionEdge', zone: '本地边缘网关', role: '执行 L1 隔离试跑、校验设备租约与本地审计、统一代理联网', tone: 'violet' },
+      { app: 'VisionEdge', zone: '本地边缘网关', role: '执行 L1 隔离试运行、校验设备租约与本地审计、统一代理联网', tone: 'violet' },
       { app: 'VisionRuntime', zone: '车间执行引擎', role: '纯离线运行检测与 PLC 通信，产线运行中锁定工作流结构', tone: 'cyan' },
       { app: 'VisionCloud', zone: '可选云端建议层', role: '仅提供步骤规划与知识检索建议，不持有任何直连现场设备的控制路径', tone: 'amber' },
     ],

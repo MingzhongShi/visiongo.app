@@ -2,10 +2,10 @@ import { bilingual } from '../bilingual';
 
 export const authCardText = bilingual({
   en: {
-    fastOauthLogin: 'Fast OAuth Login',
-    emailSignIn: 'Email Sign In / Register',
-    or: 'OR',
-    noOauthAccount: 'No OAuth account? Register with email',
+    fastOauthLogin: 'Google or GitHub',
+    emailSignIn: 'Email sign-in / sign-up',
+    or: 'or',
+    noOauthAccount: 'No Google or GitHub account? Sign up with email',
     endToEnd: 'HTTPS encrypted in transit · Passwords stored salted and hashed',
     signInMethods: 'Sign-in method',
   },
