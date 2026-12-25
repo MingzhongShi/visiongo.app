@@ -5,9 +5,11 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=ibm-rs240-svr
-Group=ibm-rs240-svr
-WorkingDirectory=/home/ibm-rs240-svr/VISIONGO/visiongo.app
+# @SERVICE_USER@ and @APP_DIR@ are filled in on the host by deploy/deploy-cn.sh (the deploying
+# account and its site directory), so the same unit serves any host.
+User=@SERVICE_USER@
+Group=@SERVICE_USER@
+WorkingDirectory=@APP_DIR@
 Environment=NODE_ENV=production
 Environment=PORT=8600
 Environment=PUBLIC_ORIGIN=https://visiongo.com.cn
@@ -22,8 +24,8 @@ Environment=CLOUD_BASE_URL=https://api.visiongo.com.cn
 Environment=AUTH_METHODS=email
 # Both editions send through the one Resend domain visiongo.app (inquiry notifications already use contact@visiongo.app).
 Environment="EMAIL_FROM=VISIONGO <no-reply@visiongo.app>"
-Environment=DATABASE_PATH=/home/ibm-rs240-svr/VISIONGO/visiongo.app/data/website.sqlite
-ExecStart=/home/ibm-rs240-svr/VISIONGO/visiongo.app/runtime/bin/node --env-file=.env deploy/server.mjs
+Environment=DATABASE_PATH=@APP_DIR@/data/website.sqlite
+ExecStart=@APP_DIR@/runtime/bin/node --env-file=.env deploy/server.mjs
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=30
@@ -32,7 +34,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=/home/ibm-rs240-svr/VISIONGO/visiongo.app/data
+ReadWritePaths=@APP_DIR@/data
 
 [Install]
 WantedBy=multi-user.target

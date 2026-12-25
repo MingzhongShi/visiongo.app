@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { isIP } from 'node:net';
 import { readFile, stat } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,6 +32,26 @@ const env = { ...process.env, PUBLIC_ORIGIN: publicOrigin.origin, DB, ASSETS: { 
   } catch { return new Response('Not Found', { status: 404 }); }
 } } };
 if (!env.SESSION_SECRET) throw new Error('SESSION_SECRET is required');
+// Client address: the reverse proxy (nginx, then FRP to this loopback port) passes the
+// visitor's address in TRUSTED_PROXY_IP_HEADER (default X-Real-IP). The header is honoured
+// only when the socket peer is a loopback or private address (that proxy hop); anyone
+// else could forge it. Without it, rate limits would see every visitor as the proxy.
+const trustedIpHeader = (process.env.TRUSTED_PROXY_IP_HEADER || 'x-real-ip').trim().toLowerCase();
+const PRIVATE_PEER = /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|::1$|f[cd][0-9a-f]{2}:|fe80:)/i;
+let warnedMissingIp = false;
+function clientIp(incoming) {
+  const peer = (incoming.socket.remoteAddress || '').replace(/^::ffff:/i, '');
+  if (!PRIVATE_PEER.test(peer)) return peer || '0.0.0.0';
+  const raw = incoming.headers[trustedIpHeader];
+  const first = (Array.isArray(raw) ? raw.join(',') : raw || '').split(',').map(item => item.trim().replace(/^::ffff:/i, '')).find(item => isIP(item));
+  if (first) return first;
+  // Local health checks (curl on the host) carry no proxy header; they do not count.
+  if (!warnedMissingIp && incoming.url !== '/api/health') {
+    warnedMissingIp = true;
+    console.warn(`Requests arrive without a valid ${trustedIpHeader} header: every visitor shares the proxy address ${peer} for rate limits. Set "proxy_set_header X-Real-IP $remote_addr;" in nginx and pass it through FRP.`);
+  }
+  return peer;
+}
 const pending = new Set();
 const ctx = { waitUntil(task) {
   const tracked = Promise.resolve(task).catch(() => console.error('Background task failed')).finally(() => pending.delete(tracked));
@@ -42,7 +63,7 @@ const server = createServer(async (incoming, outgoing) => {
     if (!allowedHost.test(host)) { outgoing.writeHead(400).end(); return; }
     const headers = new Headers();
     for (const [key, value] of Object.entries(incoming.headers)) if (value !== undefined) headers.set(key, Array.isArray(value) ? value.join(', ') : value);
-    headers.set('CF-Connecting-IP', incoming.headers['x-real-ip'] || incoming.socket.remoteAddress || '127.0.0.1');
+    headers.set('CF-Connecting-IP', clientIp(incoming));
     headers.set('x-forwarded-proto', publicOrigin.protocol.slice(0, -1));
     // Keep a www host visible so the Worker issues its canonical redirect.
     const origin = host.toLowerCase().startsWith(`www.${publicOrigin.hostname}`) ? `${publicOrigin.protocol}//www.${publicOrigin.host}` : publicOrigin.origin;

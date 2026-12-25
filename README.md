@@ -1,7 +1,7 @@
 # VISIONGO website
 
-React and TypeScript frontend with a Cloudflare Worker for private GitHub releases,
-website authentication and engineering inquiries. Brand: **VISIONGO**. Domain:
+React and TypeScript frontend with a Cloudflare Worker for the download page (public
+GitHub releases), website authentication and engineering inquiries. Brand: **VISIONGO**. Domain:
 <https://visiongo.app>.
 
 The website is an independent application. It does not import the private source,
@@ -60,12 +60,12 @@ release versions, customer case metrics or performance guarantees. See
 ## Production configuration
 
 `wrangler.jsonc` declares the international D1 database (`visiongo_db`) and its
-plain `vars`. Every `wrangler deploy` (CI deploys on each push to `main`) replaces
+plain `vars`. Every `wrangler deploy` (CI applies D1 migrations, then deploys, on each push to `main`) replaces
 the Worker's bindings and variables with that file, so a database binding or a
 credential added only as a plain dashboard variable disappears on the next deploy.
 Keep the database in `wrangler.jsonc` and set every credential as a secret.
 
-Apply new migrations before publishing a Worker that needs them:
+CI applies new migrations before each deploy; for a manual deploy apply them first:
 
 ```bash
 pnpm exec wrangler d1 migrations apply visiongo_db --remote
@@ -75,21 +75,32 @@ Required configuration by feature:
 
 | Configuration | Purpose |
 | --- | --- |
-| `DB` + migrations 0001–0008 | Accounts, codes, inquiries, notification outbox, OAuth states and rate limits |
+| `DB` + every file in `migrations/` | Accounts, organizations, codes, inquiries, notification outbox, OAuth states, release manifests, desktop refresh tokens and rate limits |
+| `PUBLIC_ORIGIN` | Canonical origin of the edition (`wrangler.jsonc` vars; China edition: systemd unit) |
+| `DEFAULT_LOCALE` | Language for visitors without a saved choice; the China edition sets `zh`, default English |
+| `AUTH_METHODS` | Sign-in methods of the edition, comma-separated `email`, `google`, `github`; unset: all |
 | `SESSION_SECRET` | Signed website sessions and keyed abuse-limit digests |
-| `GITHUB_RELEASE_TOKEN` | Read-only token for real release metadata and binaries |
-| `GITHUB_ORG`, `VISIONSTUDIO_REPO`, `VISIONRUNTIME_REPO`, `VISIONEDGE_REPO` | Optional repository overrides |
+| `RELEASES_REPO` | Optional public GitHub repository (`owner/repo`) of the download page; default `MingzhongShi/VisionAgent-Releases` |
+| `DOWNLOADS_CACHE_TTL_SEC` | Optional cache time of the release list in seconds; default 600 |
+| `GITHUB_RELEASE_TOKEN` | Optional; only raises the GitHub API rate limit (the releases repository is public) |
 | `RESEND_API_KEY` | Verification emails and inquiry notifications |
+| `EMAIL_FROM` | Optional sender of verification emails; default `VISIONGO <no-reply@` the edition's host `>` |
 | `CONTACT_EMAIL_TO` | Optional inquiry recipient; default `contact@visiongo.app` |
 | `GOOGLE_CLIENT_ID` | Google sign-in audience validation |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub OAuth web application |
+| `PORTAL_REDIRECT_URIS` | Comma-separated exact web pages (VisionCloud panels) that `/auth/desktop` may return a code to |
+| `CLOUD_API_URL` | VisionCloud of the edition, read for organization credits, ledger and usage |
+| `CLOUD_BASE_URL` | VisionCloud address handed to Studio and Edge in desktop tokens (`cloud_base_url`) |
+| `RELEASE_PUBLISH_SECRET` | Optional extra secret (`X-Release-Admin-Secret` header) for publishing release manifests |
+| `RELEASE_ALLOWED_HOSTS` | Optional comma-separated hosts allowed in release manifest URLs (`.example.com` matches subdomains); default GitHub and the two site domains |
 | `DESKTOP_TOKEN_PRIVATE_KEY`, `DESKTOP_TOKEN_KEY_ID`, `DESKTOP_TOKEN_ISSUER` | Existing independent desktop-token signing configuration |
 | `DESKTOP_TOKEN_PUBLIC_KEYS` | Optional JSON array of earlier RSA public JWKs (with `kid`) still trusted during a key rotation |
 | `DOWNLOAD_ANALYTICS_SECRET`, `DOWNLOADS_ANALYTICS` | Existing optional download analytics |
 
 Set secrets with `pnpm exec wrangler secret put NAME`. Never put secrets in frontend
-`VITE_*` variables. Configure verified Resend sending identities for
-`auth@visiongo.app` and `contact@visiongo.app`. Configure GitHub's callback as
+`VITE_*` variables. Configure verified Resend sending identities for the
+verification sender (`EMAIL_FROM`, default `no-reply@` the edition's host) and
+`contact@visiongo.app`. Configure GitHub's callback as
 `https://visiongo.app/api/auth/github/callback`. The public client IDs returned by
 `/api/auth/config` are not secrets.
 
@@ -109,10 +120,16 @@ optional https `url` and `notes_url`, `sha256`). No row means 404 and clients ch
 API error answers carry a code of SDK `errors.json` (`code`, `message`) beside their
 existing `error` field; desktop identity errors keep `error` and `error_description`.
 
-Downloads remain anonymous. Missing release credentials or provider failures are
-reported as unavailable; an empty successful release list is shown as no releases.
-Optional SHA-256 digests come from GitHub asset metadata; the site does not claim
-that a package is signed or verified merely because a checksum exists.
+Downloads remain anonymous. The download page lists the releases of the public
+repository `RELEASES_REPO` (one VisionAgent package: Windows or Linux, CPU or GPU,
+plus the optional GPU inference runtime). No token is needed; the list is cached
+(memory and the Workers Cache API) for `DOWNLOADS_CACHE_TTL_SEC` and the last good
+copy is served while GitHub is unreachable. `GET /api/download/:product/:assetId`
+accepts only assets of the cached list, records the download and redirects to the
+public GitHub URL. A failure without any cached copy is reported as unavailable; an
+empty successful release list is shown as no releases. SHA-256 digests come from
+GitHub asset metadata and the `.sha256` files of the release; the site does not
+claim that a package is signed or verified merely because a checksum exists.
 
 Database errors fail authentication. Missing/failing email delivery returns an
 error and never reveals a verification code. The unauthenticated GitHub demo login
@@ -152,7 +169,7 @@ through the documented support channel.
 1. Run `pnpm test` and the local browser smoke test.
 2. Bind D1, apply missing migrations and configure provider secrets/sending identities.
 3. Publish the Worker and assets together through the website repository's release process.
-4. Verify one real anonymous download, OAuth round trip, verification email and a
+4. Verify one real anonymous download (redirect to GitHub), OAuth round trip, verification email and a
    saved inquiry with delivered notification. These provider checks require the
    production configuration and are not substituted by mocked tests.
 
