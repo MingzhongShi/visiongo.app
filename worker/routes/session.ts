@@ -73,7 +73,9 @@ export async function handleSessionApi(request: Request, env: Env, url: URL): Pr
     // (every browser of the account is signed out; desktop sign-ins are separate and stay).
     const user = await getSessionUser(env, request.headers.get('Cookie'));
     if (user) {
-      await requireDatabase(env).prepare('UPDATE users SET session_version = COALESCE(session_version, 0) + 1 WHERE id = ?').bind(user.id).run();
+      // A database fault must not keep the visitor signed in on this computer: the cookie is cleared anyway.
+      try { await requireDatabase(env).prepare('UPDATE users SET session_version = COALESCE(session_version, 0) + 1 WHERE id = ?').bind(user.id).run(); }
+      catch { console.error('[Auth] Session version bump failed on logout'); }
     }
     return new Response(JSON.stringify({ success: true }), {
       status: 200,
