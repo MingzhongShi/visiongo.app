@@ -120,6 +120,7 @@ async function answerInvitation(env: Env, user: User, accept: boolean, orgId: st
   ).bind(user.id, accept ? 'active' : 'removed', accept ? timestamp : null, timestamp, orgId, user.email.toLowerCase(), user.id)
     .first<{ role: MemberRole }>();
   if (!answered) return json({ error: 'Invitation not found' }, 404);
+  await ensurePersonalOrganization(env, user);
   if (accept) await preferOrganization(env, user.id, orgId);
   await recordEvent(env, orgId, user.id, accept ? 'member.joined' : 'member.declined', user.email.toLowerCase(), answered.role);
   return json({ member: { org_id: orgId, email: user.email.toLowerCase(), role: answered.role, status: accept ? 'active' : 'removed' } });
