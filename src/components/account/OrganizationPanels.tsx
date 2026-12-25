@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Building2, Check, Download, Plus, ShieldCheck, Trash2, User, UserPlus, Users } from 'lucide-react';
 import { Alert, Panel, api, ui } from './ui';
+import { useAction } from './useOrgResource';
+import { apiErrorText, settle } from '../../i18n/text/apiErrors';
 import { roleLabel, type OrgChoice, type Organization, type OrganizationsState } from './useOrganizations';
 import { organizationPanelsText } from '../../i18n/text/OrganizationPanels';
 
@@ -68,8 +70,9 @@ const OfflineFilesPanel: React.FC<{ zh: boolean; org: OrgChoice }> = ({ zh, org 
   const download = async (path: string) => {
     setBusy(true); setError('');
     try {
-      const { ok, data } = await api(path, { tenant_id: org.id });
-      if (!ok || !data.file) { setError(data.error || organizationPanelsText(zh).operationFailed); return; }
+      const result = await settle(api(path, { tenant_id: org.id }));
+      const { ok, data } = result;
+      if (!ok || !data.file) { setError(apiErrorText(zh, result, organizationPanelsText(zh).operationFailed)); return; }
       const link = document.createElement('a');
       link.href = URL.createObjectURL(new Blob([data.file], { type: 'application/octet-stream' }));
       link.download = data.file_name || 'visiongo.vgauth';
@@ -101,29 +104,25 @@ export const OrganizationDetail: React.FC<{ zh: boolean; org: OrgChoice; platfor
   const [detail, setDetail] = useState<Organization | null>(null);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<'member' | 'admin'>('member');
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const base = `/api/orgs/${encodeURIComponent(org.id)}`;
 
   const load = useCallback(async () => {
     if (!org.admin) return;
-    const { ok, data } = await api(`${base}/members`);
-    if (!ok) { setError(data.error || (organizationPanelsText(zh).couldNotLoad)); setMembers([]); return; }
-    setMembers(data.members || []);
-    setDetail(data.organization || null);
+    const result = await settle(api(`${base}/members`));
+    if (!result.ok) { setLoadError(apiErrorText(zh, result, organizationPanelsText(zh).couldNotLoad)); return; }
+    setLoadError('');
+    setMembers(result.data.members || []);
+    setDetail(result.data.organization || null);
   }, [base, org.admin, zh]);
+  const { busy, error, notice, setNotice, run } = useAction(zh, organizationPanelsText(zh).operationFailed, load);
 
-  useEffect(() => { setMembers([]); setDetail(null); setError(''); setNotice(''); void load(); }, [load]);
+  useEffect(() => { setMembers([]); setDetail(null); setLoadError(''); void load(); }, [load]);
 
-  const run = async (action: () => Promise<{ ok: boolean; data: any }>, succeeded?: (data: any) => void) => {
-    setBusy(true); setError(''); setNotice('');
-    try {
-      const { ok, data } = await action();
-      if (!ok) setError(data.error || (organizationPanelsText(zh).operationFailed));
-      await load();
-      if (ok) succeeded?.(data);
-    } finally { setBusy(false); }
+  const setAiAuthorization = (authorized: boolean) => {
+    // Turning it off stops AI for the whole organization at once: say what that means first.
+    if (!authorized && !window.confirm(organizationPanelsText(zh).confirmAiOff)) return;
+    void run(() => api(`${base}/ai-data-authorization`, { authorized }));
   };
 
   if (!org.admin) {
@@ -142,7 +141,7 @@ export const OrganizationDetail: React.FC<{ zh: boolean; org: OrgChoice; platfor
 
   return (
     <div className="space-y-6">
-      {error && <Alert tone="error">{error}</Alert>}
+      {(error || loadError) && <Alert tone="error">{error || loadError}</Alert>}
 
       <Panel icon={<Users className="h-4 w-4 text-zinc-400" />} title={organizationPanelsText(zh).members}
              description={enterprise
@@ -222,7 +221,7 @@ export const OrganizationDetail: React.FC<{ zh: boolean; org: OrgChoice; platfor
           <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-800 dark:bg-zinc-950">
             <span className="text-sm text-zinc-900 dark:text-zinc-100">{organizationPanelsText(zh).letVisioncloudUse}</span>
             <input type="checkbox" className="h-5 w-5 shrink-0 accent-emerald-600 dark:accent-emerald-400" checked={detail.ai_data_authorized === 1} disabled={busy}
-                   onChange={event => void run(() => api(`${base}/ai-data-authorization`, { authorized: event.target.checked }))} />
+                   onChange={event => setAiAuthorization(event.target.checked)} />
           </label>
           {detail.cloud_synced === false && (
             <Alert tone="warning">{organizationPanelsText(zh).savedButVisioncloud}</Alert>
@@ -248,19 +247,7 @@ export const PlatformOrganizationsPanel: React.FC<{
 }> = ({ zh, myEmail, orgs, onManage }) => {
   const [name, setName] = useState('');
   const [adminEmail, setAdminEmail] = useState('');
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  const run = async (action: () => Promise<{ ok: boolean; data: any }>, succeeded?: (data: any) => void) => {
-    setBusy(true); setError(''); setNotice('');
-    try {
-      const { ok, data } = await action();
-      if (!ok) setError(data.error || (organizationPanelsText(zh).operationFailed));
-      await orgs.reload();
-      if (ok) succeeded?.(data);
-    } finally { setBusy(false); }
-  };
+  const { busy, error, notice, setNotice, run } = useAction(zh, organizationPanelsText(zh).operationFailed, orgs.reload);
 
   return (
     <div className="space-y-6">

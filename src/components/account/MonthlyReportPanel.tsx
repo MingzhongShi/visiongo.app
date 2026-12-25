@@ -1,6 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { FileBarChart, Printer } from 'lucide-react';
-import { Alert, Panel, api, ui } from './ui';
+import { Alert, Panel, ui } from './ui';
+import { useOrgResource } from './useOrgResource';
+import { commonText } from '../../i18n/text/apiErrors';
 import type { OrgChoice } from './useOrganizations';
 import { monthlyReportPanelText } from '../../i18n/text/MonthlyReportPanel';
 
@@ -31,17 +33,8 @@ export const MonthlyReportPanel: React.FC<{ zh: boolean; organization: OrgChoice
   const text = monthlyReportPanelText(zh);
   const choices = useMemo(() => months(12), []);
   const [month, setMonth] = useState(choices[0]);
-  const [stations, setStations] = useState<StationReport[] | null>(null);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    setStations(null);
-    setError('');
-    void api(`/api/orgs/${encodeURIComponent(organization.id)}/report?month=${month}`).then(({ ok, status, data }) => {
-      if (ok) setStations(data.stations ?? []);
-      else setError(status === 502 || data?.error === 'cloud_unavailable' ? text.theCloudService : text.couldNotLoad);
-    });
-  }, [organization.id, month]);
+  const { value: stations, error } = useOrgResource<StationReport[]>(
+    `/api/orgs/${encodeURIComponent(organization.id)}/report?month=${month}`, zh, text.couldNotLoad, data => data.stations ?? []);
 
   const totals = (stations || []).reduce((sum, s) => ({
     total: sum.total + s.production.total, ok: sum.ok + s.production.ok, ng: sum.ng + s.production.ng,
@@ -52,8 +45,10 @@ export const MonthlyReportPanel: React.FC<{ zh: boolean; organization: OrgChoice
   const num = (value: number) => value.toLocaleString(zh ? 'zh-CN' : 'en-US');
 
   return (
+    // print-report: printing shows only this report (see @media print in index.css).
+    <div className="print-report">
     <Panel icon={<FileBarChart className="h-4 w-4 text-zinc-400" />} title={text.title} description={text.description}
-           actions={<div className="flex items-center gap-2">
+           actions={<div className="no-print flex items-center gap-2">
              <select value={month} onChange={event => setMonth(event.target.value)} className={ui.input} aria-label={text.month}>
                {choices.map(value => <option key={value} value={value}>{value}</option>)}
              </select>
@@ -61,7 +56,7 @@ export const MonthlyReportPanel: React.FC<{ zh: boolean; organization: OrgChoice
                <Printer className="h-4 w-4" />{text.print}
              </button>
            </div>}>
-      {error ? <Alert tone="error">{error}</Alert> : !stations ? <p className={ui.muted}>{text.loading}</p>
+      {error ? <Alert tone="error">{error}</Alert> : !stations ? <p className={ui.muted}>{commonText(zh).loading}</p>
         : stations.every(s => s.production.total === 0) && stations.every(s => s.changes === 0) ? <p className={ui.muted}>{text.none}</p> : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-sm tabular-nums">
@@ -97,6 +92,8 @@ export const MonthlyReportPanel: React.FC<{ zh: boolean; organization: OrgChoice
             </table>
           </div>
         )}
+      <p className="hidden print:block text-xs text-zinc-500">{organization.name} · {month}</p>
     </Panel>
+    </div>
   );
 };

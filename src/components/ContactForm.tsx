@@ -4,8 +4,28 @@ import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, ArrowRight, CheckCircle2 } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { contactFormText } from '../i18n/text/ContactForm';
+import { apiErrorText, commonText } from '../i18n/text/apiErrors';
 
-export function ContactForm() {
+/** The server's limit for the whole message, engineering details included. */
+const MESSAGE_LIMIT = 5000;
+
+/** A random id for the submission; old browsers have no crypto.randomUUID (or none outside HTTPS). */
+const newSubmissionId = (): string => {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      bytes[6] = (bytes[6] & 0x0f) | 0x40;
+      bytes[8] = (bytes[8] & 0x3f) | 0x80;
+      const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    }
+  } catch { /* fall through */ }
+  return `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}-${Math.random().toString(16).slice(2)}`;
+};
+
+/** `onDirtyChange` tells a surrounding dialog whether closing would lose something the visitor typed. */
+export function ContactForm({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void } = {}) {
   const { locale } = useLanguage();
   const zh = locale === 'zh';
   const tx = contactFormText(zh);
@@ -41,29 +61,33 @@ export function ContactForm() {
     setForm(previous => ({ ...previous, [field]: value }));
   };
 
-  const buildPayloadMessage = () => {
-    const contextLines: string[] = [];
-    if (form.task) {
-      const matched = tx.taskOptions.find(opt => opt.value === form.task);
-      contextLines.push(`Task: ${matched ? matched.label : form.task}`);
-    }
-    if (form.plc) contextLines.push(`PLC / Protocol: ${form.plc}`);
-    if (form.os) contextLines.push(`Station OS: ${form.os}`);
-    const body = form.message.trim();
-    if (contextLines.length === 0) return form.message;
-    const prefix = `[Engineering Context]\n${contextLines.join('\n')}\n\n`;
-    return `${prefix}${body}`.slice(0, 5000);
-  };
+  // The optional details travel in front of the message; the visitor's own text gets the rest of the limit,
+  // so nothing they typed is ever cut off.
+  const contextLines: string[] = [];
+  if (form.task) {
+    const matched = tx.taskOptions.find(opt => opt.value === form.task);
+    contextLines.push(`Task: ${matched ? matched.label : form.task}`);
+  }
+  if (form.plc) contextLines.push(`PLC / Protocol: ${form.plc}`);
+  if (form.os) contextLines.push(`Station OS: ${form.os}`);
+  const prefix = contextLines.length ? `[Engineering Context]\n${contextLines.join('\n')}\n\n` : '';
+  const messageLimit = MESSAGE_LIMIT - prefix.length;
+  const tooLong = form.message.trim().length > messageLimit;
+  const buildPayloadMessage = () => (prefix ? `${prefix}${form.message.trim()}` : form.message);
+
+  const dirty = status !== 'success' && [form.name, form.email, form.company, form.message].some(value => value.trim() !== '');
+  useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (submitting.current) return;
+    if (tooLong) { setError(tx.messageTooLong(messageLimit)); setStatus('error'); return; }
     submitting.current = true;
     setStatus('submitting');
     setError('');
-    submissionId.current ??= crypto.randomUUID();
     try {
-      const { ok, data } = await api(
+      submissionId.current ??= newSubmissionId();
+      const { ok, status: httpStatus, data } = await api(
         '/api/contact',
         {
           name: form.name,
@@ -78,11 +102,15 @@ export function ContactForm() {
         },
         { signal: AbortSignal.timeout(20000) }
       );
-      if (!ok || !data.success || typeof data.referenceId !== 'string') throw new Error(data.error || tx.submissionFailedPlease);
+      if (!ok || !data.success || typeof data.referenceId !== 'string') {
+        setError(apiErrorText(locale, { status: ok ? 500 : httpStatus, data }, tx.submissionFailedPlease));
+        setStatus('error');
+        return;
+      }
       setReference(data.referenceId);
       setStatus('success');
     } catch (failure) {
-      setError(failure instanceof Error && failure.name !== 'TimeoutError' ? failure.message : tx.connectionTimedOut);
+      setError(failure instanceof Error && failure.name === 'TimeoutError' ? tx.connectionTimedOut : commonText(locale).network);
       setStatus('error');
     } finally { submitting.current = false; }
   };
@@ -142,7 +170,10 @@ export function ContactForm() {
           </div>
         </div>
 
-        <label className="form-label">{tx.projectDescription}<textarea className="form-input min-h-32" value={form.message} onChange={e => update('message', e.target.value)} required maxLength={5000} placeholder={tx.describeTheInspection} /></label>
+        <label className="form-label">{tx.projectDescription}<textarea className="form-input min-h-32" value={form.message} onChange={e => update('message', e.target.value)} required maxLength={MESSAGE_LIMIT} aria-describedby="contact-message-count" placeholder={tx.describeTheInspection} /></label>
+        <p id="contact-message-count" className={`-mt-3 text-right text-xs tabular-nums ${tooLong ? 'text-red-700 dark:text-red-300' : 'text-zinc-500'}`}>
+          {tooLong ? tx.messageTooLong(messageLimit) : `${form.message.trim().length} / ${messageLimit}`}
+        </p>
         <div className="absolute -left-[10000px]" aria-hidden="true"><label>Website<input tabIndex={-1} autoComplete="off" value={form.websiteUrl} onChange={e => update('websiteUrl', e.target.value)} /></label></div>
         <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">{tx.weUseThese} <SiteLink href="/privacy" className="text-emerald-700 underline dark:text-emerald-400">{tx.privacyPolicy}</SiteLink>{tx.fullStop}</p>
         <button type="submit" className="btn-primary w-full"><span>{status === 'submitting' ? tx.submitting : tx.contactEngineering}</span><ArrowRight className="h-4 w-4" aria-hidden="true" /></button>

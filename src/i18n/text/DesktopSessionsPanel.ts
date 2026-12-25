@@ -18,7 +18,7 @@ export const desktopSessionsPanelText = bilingual({
     signOutA: '电脑丢失或不再使用时，在这里让它退出登录。退出后那台电脑上的 VisionStudio 需要重新登录。',
     signOutVisionstudio: '让所有电脑上的 VisionStudio 都退出登录？',
     signOutEverywhere: '全部退出',
-    loading: '正在读取…',
+    loading: '正在加载…',
     noComputerIs: '目前没有电脑登录。在 VisionStudio 里用本账号登录后，会出现在这里。',
     unnamedComputer: '未命名的电脑',
     lastUsed: '最近使用',

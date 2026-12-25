@@ -110,3 +110,13 @@ h1[tabindex="-1"]:focus, main[tabindex="-1"]:focus { outline: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* Printing the monthly report (account page) prints only the report, in black on white. */
+@media print {
+  body:has(.print-report) * { visibility: hidden; }
+  .print-report, .print-report * { visibility: visible; }
+  .print-report { position: absolute; inset: 0 0 auto 0; width: 100%; }
+  .print-report * { color: #000 !important; background: transparent !important; border-color: #bbb !important; box-shadow: none !important; }
+  .print-report .no-print { display: none !important; }
+  .print-report .overflow-x-auto { overflow: visible !important; }
+}

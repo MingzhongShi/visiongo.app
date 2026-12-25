@@ -1,6 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Bug } from 'lucide-react';
-import { Alert, Panel, api, ui } from './ui';
+import { Alert, Panel, ui } from './ui';
+import { useOrgResource } from './useOrgResource';
+import { commonText } from '../../i18n/text/apiErrors';
 import type { OrgChoice } from './useOrganizations';
 import { bugReportsPanelText } from '../../i18n/text/BugReportsPanel';
 
@@ -29,21 +31,12 @@ const tone: Record<string, string> = {
 
 export const BugReportsPanel: React.FC<{ zh: boolean; organization: OrgChoice }> = ({ zh, organization }) => {
   const text = bugReportsPanelText(zh);
-  const [reports, setReports] = useState<Report[] | null>(null);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    setReports(null);
-    setError('');
-    void api(`/api/orgs/${encodeURIComponent(organization.id)}/bug-reports`).then(({ ok, status, data }) => {
-      if (ok) setReports(data.reports ?? []);
-      else setError(status === 502 || data?.error === 'cloud_unavailable' ? text.theCloudService : text.couldNotLoad);
-    });
-  }, [organization.id]);
+  const { value: reports, error } = useOrgResource<Report[]>(
+    `/api/orgs/${encodeURIComponent(organization.id)}/bug-reports`, zh, text.couldNotLoad, data => data.reports ?? []);
 
   return (
     <Panel icon={<Bug className="h-4 w-4 text-zinc-400" />} title={text.title} description={text.description}>
-      {error ? <Alert tone="error">{error}</Alert> : !reports ? <p className={ui.muted}>{text.loading}</p>
+      {error ? <Alert tone="error">{error}</Alert> : !reports ? <p className={ui.muted}>{commonText(zh).loading}</p>
         : reports.length === 0 ? <p className={ui.muted}>{text.none}</p> : (
           <ul className="divide-y divide-zinc-100 text-sm dark:divide-zinc-800">
             {reports.map(report => (

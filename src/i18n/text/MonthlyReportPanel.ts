@@ -4,9 +4,7 @@ export const monthlyReportPanelText = bilingual({
   en: {
     title: 'Monthly report',
     description: 'How each station ran in the month (UTC): output, NG rate, alerts, changes and problems.',
-    loading: 'Loading…',
     none: 'No station has reported production this month.',
-    theCloudService: 'The cloud service is unavailable; please try again later',
     couldNotLoad: 'Could not load the monthly report',
     month: 'Month',
     print: 'Print',
@@ -23,9 +21,7 @@ export const monthlyReportPanelText = bilingual({
   zh: {
     title: '月度运行报告',
     description: '每个工位当月（UTC）的检测量、NG 率、报警、流程变更和问题。',
-    loading: '正在加载…',
     none: '本月还没有工位上报生产数据。',
-    theCloudService: '云服务暂时不可用，请稍后再试',
     couldNotLoad: '月报加载失败',
     month: '月份',
     print: '打印',

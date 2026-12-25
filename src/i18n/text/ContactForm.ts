@@ -4,6 +4,7 @@ export const contactFormText = bilingual({
   en: {
     submissionFailedPlease: 'Submission failed. Please retry.',
     connectionTimedOut: 'Connection timed out. Please retry or email us.',
+    messageTooLong: (limit: number) => `The description is too long: keep it within ${limit} characters (the optional details above count toward the limit).`,
     inquirySaved: 'Inquiry saved',
     ourEngineeringTeam: 'Our engineering team will contact you at the email you provided.',
     reference: 'Reference: ',
@@ -48,6 +49,7 @@ export const contactFormText = bilingual({
   zh: {
     submissionFailedPlease: '提交失败，请稍后重试。',
     connectionTimedOut: '连接超时，请重试或直接发送邮件。',
+    messageTooLong: (limit: number) => `项目描述过长，请控制在 ${limit} 字以内（上方的补充信息也计入字数）。`,
     inquirySaved: '咨询已保存',
     ourEngineeringTeam: '工程团队会通过你填写的邮箱联系你。',
     reference: '咨询编号：',

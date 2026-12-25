@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from './ui';
 import { useOrganizationsText } from '../../i18n/text/useOrganizations';
+import { apiErrorText, settle } from '../../i18n/text/apiErrors';
 
 export interface Tenant {
   tenant_id: string;
@@ -57,9 +58,10 @@ export function useOrganizations(zh: boolean): OrganizationsState {
   const [allOrganizations, setAllOrganizations] = useState<Organization[]>([]);
 
   const reload = useCallback(async () => {
-    const { ok, data } = await api('/api/orgs').catch(() => ({ ok: false, status: 0, data: {} as any }));
+    const result = await settle(api('/api/orgs'));
+    const { ok, data } = result;
     setLoaded(true);
-    if (!ok) { setError(data.error || (useOrganizationsText(zh).couldNotLoad)); return; }
+    if (!ok) { setError(apiErrorText(zh, result, useOrganizationsText(zh).couldNotLoad)); return; }
     setError('');
     setTenants(data.tenants || []);
     setPlatformAdmin(!!data.is_platform_admin);

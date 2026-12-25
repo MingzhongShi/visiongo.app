@@ -5,6 +5,7 @@ import { passwordProblem, passwordProblemText } from '../../../shared/passwordPo
 
 import { Alert, Panel, ui } from './ui';
 import { changePasswordPanelText } from '../../i18n/text/ChangePasswordPanel';
+import { apiErrorText, settle } from '../../i18n/text/apiErrors';
 
 const input = `${ui.input} w-full`;
 
@@ -40,8 +41,8 @@ export const ChangePasswordPanel: React.FC<{ zh: boolean }> = ({ zh }) => {
     if (next !== repeat) { setError(changePasswordPanelText(zh).theNewPasswords); return; }
     setBusy(true);
     try {
-      const { ok, data } = await api('/api/account/password', { current_password: current, new_password: next });
-      if (!ok) { setError(data.error || (changePasswordPanelText(zh).couldNotChange)); return; }
+      const result = await settle(api('/api/account/password', { current_password: current, new_password: next }));
+      if (!result.ok) { setError(apiErrorText(zh, result, changePasswordPanelText(zh).couldNotChange)); return; }
       setCurrent(''); setNext(''); setRepeat('');
       setHasPassword(true);
       setDone(changePasswordPanelText(zh).passwordChangedOther);
