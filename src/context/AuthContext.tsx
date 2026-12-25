@@ -11,16 +11,26 @@ export interface AuthUser {
   role?: 'super_admin' | 'org_admin' | 'member';
 }
 
+/**
+ * The outcome of a sign-in form. On failure `failure` holds the answer (status 0: no answer at all) so the
+ * form can say what went wrong in its own language (apiErrorText).
+ */
+export interface AuthResult {
+  success: boolean;
+  message?: string;
+  failure?: { status: number; data: any };
+}
+
 interface AuthContextType {
   user: AuthUser | null;
   loading: boolean;
   loginWithGoogle: (credential: string) => Promise<boolean>;
-  loginWithGitHub: () => Promise<boolean>;
-  sendEmailCode: (email: string, purpose?: 'register' | 'reset') => Promise<{ success: boolean; message?: string; error?: string }>;
-  resetPassword: (email: string, code: string, password: string) => Promise<{ success: boolean; message?: string; error?: string }>;
-  registerWithEmail: (email: string, code: string, password: string, displayName?: string) => Promise<{ success: boolean; error?: string }>;
-  loginWithEmail: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
-  logout: () => Promise<void>;
+  sendEmailCode: (email: string, purpose?: 'register' | 'reset') => Promise<AuthResult>;
+  resetPassword: (email: string, code: string, password: string) => Promise<AuthResult>;
+  registerWithEmail: (email: string, code: string, password: string, displayName?: string) => Promise<AuthResult>;
+  loginWithEmail: (email: string, password: string) => Promise<AuthResult>;
+  /** Signs out; the page stays signed in when the server could not be told. */
+  logout: () => Promise<AuthResult>;
   refreshUser: () => Promise<void>;
 }
 
@@ -47,17 +57,16 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   }, []);
 
   /** Posts a sign-in form; a returned user signs this page in. */
-  const submit = async (path: string, body: unknown, failed: string, network: string,
-                        expectsUser: string | null): Promise<{ success: boolean; message?: string; error?: string }> => {
+  const submit = async (path: string, body: unknown, expectsUser: boolean): Promise<AuthResult> => {
     try {
-      const { ok, data } = await api<{ user?: AuthUser; message?: string; error?: string }>(path, body);
-      if (!ok) return { success: false, error: data.error || failed };
-      if (expectsUser === null) return { success: true, message: data.message };
-      if (!data.user) return { success: false, error: expectsUser };
+      const { ok, status, data } = await api<{ user?: AuthUser; message?: string }>(path, body);
+      if (!ok) return { success: false, failure: { status, data } };
+      if (!expectsUser) return { success: true, message: data.message };
+      if (!data.user) return { success: false, failure: { status: 500, data: {} } };
       setUser(data.user);
       return { success: true };
     } catch {
-      return { success: false, error: network };
+      return { success: false, failure: { status: 0, data: {} } };
     }
   };
 
@@ -73,29 +82,27 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
   };
 
-  const loginWithGitHub = async (): Promise<boolean> => {
-    const returnUrl = `${window.location.pathname}${window.location.search}`;
-    window.location.assign(`/api/auth/github?returnUrl=${encodeURIComponent(returnUrl)}`);
-    return false;
-  };
-
   const sendEmailCode = (email: string, purpose: 'register' | 'reset' = 'register') =>
-    submit('/api/auth/email/send-code', { email, purpose }, '发送验证码失败', '网络连接失败，请检查网络设置', null);
+    submit('/api/auth/email/send-code', { email, purpose }, false);
 
   const registerWithEmail = (email: string, code: string, password: string, displayName?: string) =>
-    submit('/api/auth/email/register', { email, code, password, displayName }, '注册失败', '网络连接失败，请稍后重试', '注册未返回有效用户信息');
+    submit('/api/auth/email/register', { email, code, password, displayName }, true);
 
   const loginWithEmail = (email: string, password: string) =>
-    submit('/api/auth/email/login', { email, password }, '登录失败', '网络连接失败，请稍后重试', '登录未返回有效用户信息');
+    submit('/api/auth/email/login', { email, password }, true);
 
   const resetPassword = (email: string, code: string, password: string) =>
-    submit('/api/auth/email/reset-password', { email, code, password }, '重置密码失败', '网络连接失败，请稍后重试', null);
+    submit('/api/auth/email/reset-password', { email, code, password }, false);
 
-  const logout = async (): Promise<void> => {
+  const logout = async (): Promise<AuthResult> => {
     try {
-      await api('/api/auth/logout', {});
-    } finally {
+      const { ok, status, data } = await api('/api/auth/logout', {});
+      // 401: the session had already ended on the server, so this page is signed out as well.
+      if (!ok && status !== 401) return { success: false, failure: { status, data } };
       setUser(null);
+      return { success: true };
+    } catch {
+      return { success: false, failure: { status: 0, data: {} } };
     }
   };
 
@@ -105,7 +112,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         user,
         loading,
         loginWithGoogle,
-        loginWithGitHub,
         sendEmailCode,
         registerWithEmail,
         loginWithEmail,

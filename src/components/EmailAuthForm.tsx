@@ -1,10 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import { loadAuthConfig } from '../lib/api';
 import { Mail, Lock, KeyRound, User as UserIcon, Eye, EyeOff, CheckCircle2, AlertCircle, ArrowRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../i18n/LanguageContext';
 import { passwordProblem, passwordProblemText } from '../../shared/passwordPolicy';
 import { emailAuthFormText } from '../i18n/text/EmailAuthForm';
+import { apiErrorText } from '../i18n/text/apiErrors';
 
 interface EmailAuthFormProps {
   onSuccess?: () => void;
@@ -28,6 +29,12 @@ export const EmailAuthForm: React.FC<EmailAuthFormProps> = ({ onSuccess, classNa
   const [loading, setLoading] = useState(false);
   const [sendingCode, setSendingCode] = useState(false);
   const [countdown, setCountdown] = useState(0);
+  // The purpose the countdown belongs to: a sign-up code just sent must not block asking for a reset code.
+  const [countdownFor, setCountdownFor] = useState<'register' | 'reset' | null>(null);
+  const purpose = mode === 'reset' ? 'reset' : 'register';
+  const waiting = countdown > 0 && countdownFor === purpose;
+  const id = useId();
+  const text = emailAuthFormText(locale);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -62,15 +69,15 @@ export const EmailAuthForm: React.FC<EmailAuthFormProps> = ({ onSuccess, classNa
     }
 
     setSendingCode(true);
-    const res = await sendEmailCode(email.trim(), mode === 'reset' ? 'reset' : 'register');
+    const res = await sendEmailCode(email.trim(), purpose);
     setSendingCode(false);
 
     if (res.success) {
       setCountdown(60);
-      setSuccessMsg(emailAuthFormText(locale).verificationCodeSent);
-
+      setCountdownFor(purpose);
+      setSuccessMsg(text.verificationCodeSent);
     } else {
-      setError(res.error || (emailAuthFormText(locale).failedToSend));
+      setError(apiErrorText(locale, res.failure ?? null, text.failedToSend));
     }
   };
 
@@ -112,7 +119,7 @@ export const EmailAuthForm: React.FC<EmailAuthFormProps> = ({ onSuccess, classNa
         setPassword('');
         setSuccessMsg(emailAuthFormText(zh).passwordResetSign);
       } else {
-        setError(res.error || (emailAuthFormText(zh).passwordResetFailed));
+        setError(apiErrorText(locale, res.failure ?? null, text.passwordResetFailed));
       }
       return;
     }
@@ -125,7 +132,7 @@ export const EmailAuthForm: React.FC<EmailAuthFormProps> = ({ onSuccess, classNa
       if (res.success) {
         onSuccess?.();
       } else {
-        setError(res.error || (emailAuthFormText(locale).registrationFailed));
+        setError(apiErrorText(locale, res.failure ?? null, text.registrationFailed));
       }
     } else {
       // Login mode
@@ -135,7 +142,7 @@ export const EmailAuthForm: React.FC<EmailAuthFormProps> = ({ onSuccess, classNa
       if (res.success) {
         onSuccess?.();
       } else {
-        setError(res.error || (emailAuthFormText(locale).loginFailed));
+        setError(apiErrorText(locale, res.failure ?? null, text.loginFailed));
       }
     }
   };
@@ -151,11 +158,13 @@ export const EmailAuthForm: React.FC<EmailAuthFormProps> = ({ onSuccess, classNa
           </button>
         </div>
       ) : (
-        <div className="flex rounded-xl bg-zinc-100 border border-zinc-200 dark:bg-zinc-950 p-1 dark:border-zinc-800 text-xs">
+        <div role="tablist" aria-label={text.modeTabs} className="flex rounded-xl bg-zinc-100 border border-zinc-200 dark:bg-zinc-950 p-1 dark:border-zinc-800 text-xs">
           {(['login', 'register'] as const).map(item => (
             <button
               key={item}
               type="button"
+              role="tab"
+              aria-selected={mode === item}
               onClick={() => switchMode(item)}
               className={`flex-1 py-1.5 rounded-lg transition-all cursor-pointer ${
                 mode === item
@@ -172,13 +181,15 @@ export const EmailAuthForm: React.FC<EmailAuthFormProps> = ({ onSuccess, classNa
       <form onSubmit={handleSubmit} className="space-y-3 text-left">
         {/* Email Field */}
         <div>
-          <label className="block text-[11px] text-zinc-600 dark:text-zinc-400 mb-1">
-            {emailAuthFormText(locale).emailAddress}
+          <label htmlFor={`${id}-email`} className="block text-[11px] text-zinc-600 dark:text-zinc-400 mb-1">
+            {text.emailAddress}
           </label>
           <div className="relative">
             <Mail className="w-4 h-4 text-zinc-400 dark:text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
+              id={`${id}-email`}
               type="email"
+              autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="engineer@company.com"
@@ -191,18 +202,21 @@ export const EmailAuthForm: React.FC<EmailAuthFormProps> = ({ onSuccess, classNa
         {/* Verification Code Field (sign-up and password reset) */}
         {needsCode && (
           <div>
-            <label className="block text-[11px] text-zinc-600 dark:text-zinc-400 mb-1">
-              {emailAuthFormText(locale).verificationCode}
+            <label htmlFor={`${id}-code`} className="block text-[11px] text-zinc-600 dark:text-zinc-400 mb-1">
+              {text.verificationCode}
             </label>
             <div className="flex gap-2">
               <div className="relative flex-1">
                 <KeyRound className="w-4 h-4 text-zinc-400 dark:text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
+                  id={`${id}-code`}
                   type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
                   maxLength={6}
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
-                  placeholder="6 位数字"
+                  placeholder={text.codePlaceholder}
                   required={needsCode}
                   className="w-full pl-9 pr-3 py-2 bg-white border border-zinc-300 text-zinc-900 placeholder-zinc-400 focus:border-emerald-600 dark:bg-zinc-950/80 dark:border-zinc-800 rounded-xl text-xs font-mono dark:text-white dark:placeholder-zinc-600 focus:outline-none dark:focus:border-emerald-500 transition-colors tracking-widest"
                 />
@@ -210,13 +224,13 @@ export const EmailAuthForm: React.FC<EmailAuthFormProps> = ({ onSuccess, classNa
               <button
                 type="button"
                 onClick={handleSendCode}
-                disabled={sendingCode || countdown > 0}
+                disabled={sendingCode || waiting}
                 className="px-3 py-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 disabled:bg-zinc-100 border border-zinc-300 disabled:border-zinc-200 text-emerald-700 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:disabled:bg-zinc-900 dark:border-zinc-700 dark:disabled:border-zinc-800 text-[11px] dark:text-emerald-400 disabled:text-zinc-400 dark:disabled:text-zinc-500 transition-colors shrink-0 cursor-pointer disabled:cursor-not-allowed min-w-[96px] text-center"
               >
                 {sendingCode
                   ? (emailAuthFormText(locale).sending)
-                  : countdown > 0
-                  ? `${countdown}s`
+                  : waiting
+                  ? text.resendIn(countdown)
                   : (emailAuthFormText(locale).sendCode)}
               </button>
             </div>
@@ -231,13 +245,15 @@ export const EmailAuthForm: React.FC<EmailAuthFormProps> = ({ onSuccess, classNa
         {/* Optional Display Name (Only for Register) */}
         {mode === 'register' && (
           <div>
-            <label className="block text-[11px] text-zinc-600 dark:text-zinc-400 mb-1">
-              {emailAuthFormText(locale).displayNameOptional}
+            <label htmlFor={`${id}-name`} className="block text-[11px] text-zinc-600 dark:text-zinc-400 mb-1">
+              {text.displayNameOptional}
             </label>
             <div className="relative">
               <UserIcon className="w-4 h-4 text-zinc-400 dark:text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
+                id={`${id}-name`}
                 type="text"
+                autoComplete="nickname"
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
                 placeholder={emailAuthFormText(locale).visionEngineer}
@@ -249,13 +265,15 @@ export const EmailAuthForm: React.FC<EmailAuthFormProps> = ({ onSuccess, classNa
 
         {/* Password Field */}
         <div>
-          <label className="block text-[11px] text-zinc-600 dark:text-zinc-400 mb-1">
+          <label htmlFor={`${id}-password`} className="block text-[11px] text-zinc-600 dark:text-zinc-400 mb-1">
             {mode === 'reset' ? (emailAuthFormText(zh).newPassword) : (emailAuthFormText(zh).password)}
           </label>
           <div className="relative">
             <Lock className="w-4 h-4 text-zinc-400 dark:text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
+              id={`${id}-password`}
               type={showPassword ? 'text' : 'password'}
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
@@ -265,6 +283,8 @@ export const EmailAuthForm: React.FC<EmailAuthFormProps> = ({ onSuccess, classNa
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
+              aria-label={showPassword ? text.hidePassword : text.showPassword}
+              aria-pressed={showPassword}
               className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-300"
             >
               {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
@@ -284,14 +304,14 @@ export const EmailAuthForm: React.FC<EmailAuthFormProps> = ({ onSuccess, classNa
 
         {/* Feedback Messages */}
         {error && (
-          <div className="p-2.5 rounded-xl bg-red-50 border border-red-300 text-red-700 dark:bg-red-950/40 dark:border-red-800 dark:text-red-300 text-xs flex items-center gap-2">
+          <div role="alert" className="p-2.5 rounded-xl bg-red-50 border border-red-300 text-red-700 dark:bg-red-950/40 dark:border-red-800 dark:text-red-300 text-xs flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0 text-red-600 dark:text-red-400" />
             <span>{error}</span>
           </div>
         )}
 
         {successMsg && (
-          <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-800 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300 text-xs flex items-center gap-2">
+          <div role="status" className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-800 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300 text-xs flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
             <span>{successMsg}</span>
           </div>

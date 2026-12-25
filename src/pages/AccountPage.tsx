@@ -26,13 +26,15 @@ import { BugReportsPanel } from '../components/account/BugReportsPanel';
 import { ChangesPanel } from '../components/account/ChangesPanel';
 import { MonthlyReportPanel } from '../components/account/MonthlyReportPanel';
 import { DesktopSessionsPanel, type DesktopSession } from '../components/account/DesktopSessionsPanel';
-import { OrganizationDetail, OrganizationPicker, PlatformOrganizationsPanel } from '../components/account/OrganizationPanels';
+import { InvitationsPanel, OrganizationDetail, OrganizationPicker, PlatformOrganizationsPanel } from '../components/account/OrganizationPanels';
 import { PlatformAdminPanel } from '../components/account/PlatformAdminPanel';
 import { Alert, Panel, ui } from '../components/account/ui';
 import { roleLabel, useOrganizations, type OrgChoice } from '../components/account/useOrganizations';
 import { useAuth, type AuthUser } from '../context/AuthContext';
 import { useLanguage } from '../i18n/LanguageContext';
 import { accountPageText } from '../i18n/text/AccountPage';
+import { apiErrorText } from '../i18n/text/apiErrors';
+import type { AuthResult } from '../context/AuthContext';
 
 interface UserDownloadRecord {
   id: string;
@@ -64,12 +66,16 @@ const sectionFromHash = (): SectionId => {
 };
 
 const formatDate = (iso: string, zh: boolean) => {
-  try {
-    return new Date(iso).toLocaleDateString(zh ? 'zh-CN' : 'en-US', { year: 'numeric', month: 'short', day: 'numeric' });
-  } catch {
-    return iso;
-  }
+  const date = new Date(iso);
+  // An unreadable date shows as it came rather than as "Invalid Date".
+  if (Number.isNaN(date.getTime())) return iso || '—';
+  return date.toLocaleDateString(zh ? 'zh-CN' : 'en-US', { year: 'numeric', month: 'short', day: 'numeric' });
 };
+
+/** Download records name the product by its slug (visionstudio); show its name. */
+const PRODUCT_NAMES: Record<string, string> = { visionstudio: 'VisionStudio', visionruntime: 'VisionRuntime', visionedge: 'VisionEdge',
+  studio: 'VisionStudio', runtime: 'VisionRuntime', edge: 'VisionEdge', visionagent: 'VisionAgent' };
+const productName = (slug: string) => PRODUCT_NAMES[slug.toLowerCase()] ?? slug;
 
 const Avatar: React.FC<{ user: AuthUser; size?: string }> = ({ user, size = 'h-14 w-14 text-xl' }) => (
   user.avatarUrl
@@ -130,8 +136,18 @@ const SignIn: React.FC<{ zh: boolean }> = ({ zh }) => (
   </div>
 );
 
-const Account: React.FC<{ zh: boolean; user: AuthUser; logout: () => Promise<void>; onNavigate: (path: string) => void }> = ({ zh, user, logout, onNavigate }) => {
+const Account: React.FC<{ zh: boolean; user: AuthUser; logout: () => Promise<AuthResult>; onNavigate: (path: string) => void }> = ({ zh, user, logout: signOut, onNavigate }) => {
   const platformAdmin = user.role === 'super_admin';
+  // Signing out keeps this page signed in when the server could not be told; say so instead of pretending.
+  const [logoutError, setLogoutError] = useState('');
+  const logout = async () => {
+    setLogoutError('');
+    const result = await signOut();
+    if (!result.success) {
+      setLogoutError(apiErrorText(zh, result.failure ?? null, accountPageText(zh).signOutFailed));
+      window.scrollTo({ top: 0 });
+    }
+  };
   const [section, setSection] = useState<SectionId>(sectionFromHash);
   const orgs = useOrganizations(zh);
 
@@ -277,6 +293,7 @@ const Account: React.FC<{ zh: boolean; user: AuthUser; logout: () => Promise<voi
       </aside>
 
       <section aria-labelledby="account-section-title" className="min-w-0 space-y-6">
+        {logoutError && <Alert tone="error">{logoutError}</Alert>}
         <header className="space-y-1">
           <h1 id="account-section-title" className="text-2xl font-bold tracking-tight text-zinc-950 dark:text-white sm:text-3xl">{current.label}</h1>
           <p className="text-sm text-zinc-600 dark:text-zinc-400">{current.hint}</p>
@@ -314,6 +331,7 @@ const Account: React.FC<{ zh: boolean; user: AuthUser; logout: () => Promise<voi
         {(current.id === 'organization' || current.id === 'credits') && (
           <>
             {orgs.error && <Alert tone="error">{orgs.error}</Alert>}
+            <InvitationsPanel zh={zh} orgs={orgs} />
             <Panel icon={<Building2 className="h-4 w-4 text-zinc-400" />} title={accountPageText(zh).currentOrganization}
                    description={accountPageText(zh).everythingBelowApplies}>
               <OrganizationPicker zh={zh} orgs={orgs} selected={orgId} onSelect={selectOrg} />
@@ -379,6 +397,8 @@ const Overview: React.FC<{
         </div>
         <button type="button" onClick={() => go('security')} className={ui.secondary}>{accountPageText(zh).signInSecurity}</button>
       </div>
+
+      <InvitationsPanel zh={zh} orgs={orgs} />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {tile('organization', Users, accountPageText(zh).organizationMembers,
@@ -450,7 +470,7 @@ const Downloads: React.FC<{ zh: boolean; downloads: UserDownloadRecord[] | null;
                 <li key={record.id} className="flex items-center justify-between gap-4 px-4 py-3 text-sm">
                   <div className="min-w-0">
                     <p className="truncate font-mono text-zinc-900 dark:text-zinc-100">{record.assetName}</p>
-                    <p className="text-xs text-zinc-500">{record.product} · {record.version}</p>
+                    <p className="text-xs text-zinc-500">{productName(record.product)} · {record.version}</p>
                   </div>
                   <span className="shrink-0 text-xs text-zinc-500 dark:text-zinc-400">{formatDate(record.downloadedAt, zh)}</span>
                 </li>

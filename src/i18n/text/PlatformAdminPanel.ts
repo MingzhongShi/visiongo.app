@@ -2,8 +2,9 @@ import { bilingual } from '../bilingual';
 
 export const platformAdminPanelText = bilingual({
   en: {
-    my: '/my',
     couldNotLoad: 'Could not load accounts',
+    couldNotLoadReleases: 'Could not load the release records',
+    couldNotLoadInquiries: 'Could not load the inquiries',
     operationFailed: 'Operation failed',
     accountCreated: 'Account created',
     passwordReset: 'Password reset',
@@ -47,6 +48,7 @@ export const platformAdminPanelText = bilingual({
     published: (product: string | number, latest: string | number, _platform: string | number, _channel: string | number) => `Published ${product} ${latest}`,
     resetThe: (email: string | number) => `Reset the password of ${email}?`,
     lastSignIn: 'last sign-in',
+    neverSignedIn: (registered: string) => `never signed in · registered ${registered}`,
     inquiriesTitle: 'Customer inquiries',
     inquiriesDesc: 'Recent submissions from /contact on this edition (up to 50). Useful even when email delivery is not configured.',
     noInquiriesYet: 'No inquiries submitted yet.',
@@ -56,8 +58,9 @@ export const platformAdminPanelText = bilingual({
     inquiryStatusFailed: 'Email failed',
   },
   zh: {
-    my: '/zh/my',
     couldNotLoad: '无法读取账号',
+    couldNotLoadReleases: '版本记录加载失败',
+    couldNotLoadInquiries: '咨询记录加载失败',
     operationFailed: '操作失败',
     accountCreated: '账号已创建',
     passwordReset: '密码已重置',
@@ -101,6 +104,7 @@ export const platformAdminPanelText = bilingual({
     published: (product: string | number, latest: string | number, platform: string | number, channel: string | number) => `已发布 ${product} ${latest}（${platform} / ${channel}）`,
     resetThe: (email: string | number) => `为 ${email} 生成临时密码？旧密码立即失效，已登录的 VisionStudio 需要重新登录。`,
     lastSignIn: '最近登录',
+    neverSignedIn: (registered: string) => `从未登录 · 注册于 ${registered}`,
     inquiriesTitle: '客户咨询线索',
     inquiriesDesc: '本站 /contact 表单最近收到的咨询（最多显示 50 条），即使未配置邮件发送也可以直接在这里查看。',
     noInquiriesYet: '暂无客户咨询记录。',

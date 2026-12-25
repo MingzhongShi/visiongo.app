@@ -2,15 +2,13 @@ import { bilingual } from '../bilingual';
 
 export const googleSignInButtonText = bilingual({
   en: {
-    authenticationVerificationFailed: 'Authentication verification failed',
-    connecting: 'Connecting...',
-    continueWithDemo: 'Continue with Demo Google Account',
-    noteValidGoogle: 'Note: Valid Google Client ID not detected. Demo login active.',
+    authenticationVerificationFailed: 'Google sign-in could not be verified. Please try again.',
+    connecting: 'Signing in…',
+    unavailable: 'Google sign-in is unavailable right now. Please use another sign-in method.',
   },
   zh: {
     authenticationVerificationFailed: '登录验证失败，请重试',
-    connecting: '正在连接...',
-    continueWithDemo: '使用本地模拟 Google 账号登录',
-    noteValidGoogle: '提示：未检测到有效 Google Client ID，已启用本地模拟测试登录。',
+    connecting: '正在登录…',
+    unavailable: 'Google 登录暂不可用，请使用其他登录方式。',
   },
 });

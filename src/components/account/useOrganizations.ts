@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from './ui';
 import { useOrganizationsText } from '../../i18n/text/useOrganizations';
+import { apiErrorText, settle } from '../../i18n/text/apiErrors';
 
 export interface Tenant {
   tenant_id: string;
@@ -20,6 +21,14 @@ export interface Organization {
   member_count?: number;
 }
 
+/** An organization that invited this account; it joins only after accepting. */
+export interface Invitation {
+  org_id: string;
+  name: string;
+  role: 'admin' | 'member';
+  invited_at?: string;
+}
+
 /** One organization the account page can show: the user's own, or any enterprise one for platform admins. */
 export interface OrgChoice {
   id: string;
@@ -36,6 +45,8 @@ export interface OrganizationsState {
   loaded: boolean;
   error: string;
   tenants: Tenant[];
+  /** Pending invitations to accept or decline. */
+  invitations: Invitation[];
   platformAdmin: boolean;
   creditsAvailable: boolean;
   cloudAdminUrl: string | null;
@@ -51,17 +62,20 @@ export function useOrganizations(zh: boolean): OrganizationsState {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
   const [tenants, setTenants] = useState<Tenant[]>([]);
+  const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [platformAdmin, setPlatformAdmin] = useState(false);
   const [creditsAvailable, setCreditsAvailable] = useState(false);
   const [cloudAdminUrl, setCloudAdminUrl] = useState<string | null>(null);
   const [allOrganizations, setAllOrganizations] = useState<Organization[]>([]);
 
   const reload = useCallback(async () => {
-    const { ok, data } = await api('/api/orgs').catch(() => ({ ok: false, status: 0, data: {} as any }));
+    const result = await settle(api('/api/orgs'));
+    const { ok, data } = result;
     setLoaded(true);
-    if (!ok) { setError(data.error || (useOrganizationsText(zh).couldNotLoad)); return; }
+    if (!ok) { setError(apiErrorText(zh, result, useOrganizationsText(zh).couldNotLoad)); return; }
     setError('');
     setTenants(data.tenants || []);
+    setInvitations(Array.isArray(data.invitations) ? data.invitations : []);
     setPlatformAdmin(!!data.is_platform_admin);
     setCreditsAvailable(!!data.credits_available);
     setCloudAdminUrl(data.cloud_admin_url || null);
@@ -83,7 +97,7 @@ export function useOrganizations(zh: boolean): OrganizationsState {
     }
   }
 
-  return { loaded, error, tenants, platformAdmin, creditsAvailable, cloudAdminUrl, allOrganizations, choices, reload };
+  return { loaded, error, tenants, invitations, platformAdmin, creditsAvailable, cloudAdminUrl, allOrganizations, choices, reload };
 }
 
 export const roleLabel = (role: string | null, zh: boolean) => (

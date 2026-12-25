@@ -39,9 +39,11 @@ export const AuthCard: React.FC<AuthCardProps> = ({ onSuccess, className = '' })
     <div className={`w-full max-w-md mx-auto space-y-6 ${className}`}>
       {/* Top Tab Switcher */}
       {email && oauth && (
-      <div className="flex border-b border-zinc-200 dark:border-zinc-800 pb-2">
+      <div role="tablist" aria-label={authCardText(locale).signInMethods} className="flex border-b border-zinc-200 dark:border-zinc-800 pb-2">
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === 'oauth'}
           onClick={() => setTab('oauth')}
           className={`flex-1 pb-2 text-xs font-medium flex items-center justify-center gap-2 border-b-2 transition-all cursor-pointer ${
             tab === 'oauth'
@@ -54,6 +56,8 @@ export const AuthCard: React.FC<AuthCardProps> = ({ onSuccess, className = '' })
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === 'email'}
           onClick={() => setTab('email')}
           className={`flex-1 pb-2 text-xs font-medium flex items-center justify-center gap-2 border-b-2 transition-all cursor-pointer ${
             tab === 'email'
@@ -81,7 +85,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({ onSuccess, className = '' })
               </div>
             )}
 
-            {github && <GitHubSignInButton onSuccess={onSuccess} />}
+            {github && <GitHubSignInButton />}
           </div>
 
           {email && (
@@ -109,7 +113,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({ onSuccess, className = '' })
       {/* Privacy Guarantee Footer */}
       <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800/80">
         <div className="flex items-center justify-center gap-2 text-[11px] text-zinc-500">
-          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+          <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
           <span>{authCardText(locale).endToEnd}</span>
         </div>
       </div>

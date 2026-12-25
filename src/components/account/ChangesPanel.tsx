@@ -1,6 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { History, RotateCcw } from 'lucide-react';
 import { Alert, Panel, api, ui } from './ui';
+import { orgReadError, useOrgResource } from './useOrgResource';
+import { commonText, settle } from '../../i18n/text/apiErrors';
 import type { OrgChoice } from './useOrganizations';
 import { changesPanelText } from '../../i18n/text/ChangesPanel';
 
@@ -21,27 +23,28 @@ interface Change {
 
 export const ChangesPanel: React.FC<{ zh: boolean; organization: OrgChoice }> = ({ zh, organization }) => {
   const text = changesPanelText(zh);
-  const [changes, setChanges] = useState<Change[] | null>(null);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [error, setError] = useState('');
   const base = `/api/orgs/${encodeURIComponent(organization.id)}/changes`;
+  const page = (data: any) => ({ changes: (data.changes ?? []) as Change[], cursor: (data.next_cursor ?? null) as string | null });
+  const { value, setValue, error, setError } = useOrgResource(`${base}?limit=30`, zh, text.couldNotLoad, page);
+  const changes = value?.changes ?? null;
+  const cursor = value?.cursor ?? null;
+  const [loadingMore, setLoadingMore] = useState(false);
 
-  const load = useCallback(async (after: string | null) => {
-    const query = new URLSearchParams({ limit: '30' });
-    if (after) query.set('cursor', after);
-    const { ok, status, data } = await api(`${base}?${query}`);
-    if (!ok) { setError(status === 502 || data?.error === 'cloud_unavailable' ? text.theCloudService : text.couldNotLoad); return; }
-    setChanges(previous => (after ? [...(previous || []), ...data.changes] : data.changes));
-    setCursor(data.next_cursor ?? null);
-  }, [base]);
-
-  useEffect(() => { setChanges(null); setError(''); void load(null); }, [load]);
+  const loadMore = async () => {
+    if (!cursor || loadingMore) return;
+    setLoadingMore(true);
+    const result = await settle(api(`${base}?${new URLSearchParams({ limit: '30', cursor })}`));
+    setLoadingMore(false);
+    if (!result.ok) { setError(orgReadError(zh, result, text.couldNotLoad)); return; }
+    const next = page(result.data);
+    setValue(previous => ({ changes: [...(previous?.changes ?? []), ...next.changes], cursor: next.cursor }));
+  };
 
   const when = (ms: number) => new Date(ms).toLocaleString(zh ? 'zh-CN' : 'en-US');
   return (
     <Panel icon={<History className="h-4 w-4 text-zinc-400" />} title={text.title} description={text.description}>
       {error && <Alert tone="error">{error}</Alert>}
-      {!changes ? (!error && <p className={ui.muted}>{text.loading}</p>) : changes.length === 0 ? <p className={ui.muted}>{text.none}</p> : (
+      {!changes ? (!error && <p className={ui.muted}>{commonText(zh).loading}</p>) : changes.length === 0 ? <p className={ui.muted}>{text.none}</p> : (
         <>
           <ol className="divide-y divide-zinc-100 text-sm dark:divide-zinc-800">
             {changes.map(change => (
@@ -59,7 +62,7 @@ export const ChangesPanel: React.FC<{ zh: boolean; organization: OrgChoice }> = 
               </li>
             ))}
           </ol>
-          {cursor && <button type="button" className={ui.secondary} onClick={() => void load(cursor)}>{text.more}</button>}
+          {cursor && <button type="button" className={ui.secondary} disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? commonText(zh).loading : text.more}</button>}
         </>
       )}
     </Panel>

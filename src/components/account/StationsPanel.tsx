@@ -1,6 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Cpu } from 'lucide-react';
-import { Alert, Panel, api, ui } from './ui';
+import { Alert, Panel, ui } from './ui';
+import { useOrgResource } from './useOrgResource';
+import { commonText } from '../../i18n/text/apiErrors';
 import type { OrgChoice } from './useOrganizations';
 import { stationsPanelText } from '../../i18n/text/StationsPanel';
 
@@ -19,21 +21,12 @@ interface Station {
 
 export const StationsPanel: React.FC<{ zh: boolean; organization: OrgChoice }> = ({ zh, organization }) => {
   const text = stationsPanelText(zh);
-  const [stations, setStations] = useState<Station[] | null>(null);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    setStations(null);
-    setError('');
-    void api(`/api/orgs/${encodeURIComponent(organization.id)}/stations`).then(({ ok, status, data }) => {
-      if (ok) setStations(data.stations ?? []);
-      else setError(status === 502 || data?.error === 'cloud_unavailable' ? text.theCloudService : text.couldNotLoad);
-    });
-  }, [organization.id]);
+  const { value: stations, error } = useOrgResource<Station[]>(
+    `/api/orgs/${encodeURIComponent(organization.id)}/stations`, zh, text.couldNotLoad, data => data.stations ?? []);
 
   return (
     <Panel icon={<Cpu className="h-4 w-4 text-zinc-400" />} title={text.title} description={text.description}>
-      {error ? <Alert tone="error">{error}</Alert> : !stations ? <p className={ui.muted}>{text.loading}</p>
+      {error ? <Alert tone="error">{error}</Alert> : !stations ? <p className={ui.muted}>{commonText(zh).loading}</p>
         : stations.length === 0 ? <p className={ui.muted}>{text.none}</p> : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[480px] text-sm">

@@ -20,7 +20,10 @@ export const DesktopSessionsPanel: React.FC<{
   busy: boolean;
   onRevoke: (body: { family_id?: string; all?: boolean }) => void;
 }> = ({ zh, sessions, error, busy, onRevoke }) => {
-  const when = (iso: string) => new Date(iso).toLocaleString(zh ? 'zh-CN' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' });
+  const when = (iso: string) => {
+    const date = new Date(iso);
+    return Number.isNaN(date.getTime()) ? iso : date.toLocaleString(zh ? 'zh-CN' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' });
+  };
   return (
     <Panel icon={<Monitor className="h-4 w-4 text-zinc-400" />} title={desktopSessionsPanelText(zh).computersSignedIn}
            description={desktopSessionsPanelText(zh).signOutA}
@@ -45,7 +48,7 @@ export const DesktopSessionsPanel: React.FC<{
                   <div className="text-xs text-zinc-500">
                     {session.tenant_name || session.tenant_id} · {desktopSessionsPanelText(zh).lastUsed} {when(session.last_used_at)}
                   </div>
-                  <div className="text-xs text-zinc-500 dark:text-zinc-600">{desktopSessionsPanelText(zh).signedIn} {when(session.signed_in_at)}</div>
+                  <div className="text-xs text-zinc-500">{desktopSessionsPanelText(zh).signedIn} {when(session.signed_in_at)}</div>
                 </div>
               </div>
               <button type="button" disabled={busy} onClick={() => onRevoke({ family_id: session.family_id })} className={ui.small}>

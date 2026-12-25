@@ -14,6 +14,8 @@ export const changePasswordPanelText = bilingual({
     newPasswordHint: 'New password (8+ characters, letters and digits)',
     repeatTheNew: 'Repeat the new password',
     savePassword: 'Save password',
+    signOutDesktops: 'Also sign out VisionStudio on every computer',
+    passwordChangedDesktopsOut: 'Password changed. Other browsers and every VisionStudio must sign in again.',
   },
   zh: {
     theNewPasswords: '两次输入的新密码不一致',
@@ -28,5 +30,7 @@ export const changePasswordPanelText = bilingual({
     newPasswordHint: '新密码（8 位以上，含字母和数字）',
     repeatTheNew: '再次输入新密码',
     savePassword: '保存新密码',
+    signOutDesktops: '同时退出所有电脑上的 VisionStudio 登录',
+    passwordChangedDesktopsOut: '密码已修改。其他浏览器和所有 VisionStudio 都需要重新登录。',
   },
 });

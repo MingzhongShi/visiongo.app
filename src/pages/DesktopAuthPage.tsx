@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { api, loadAuthConfig } from '../lib/api';
-import { CheckCircle2, ArrowRight, Building2, Laptop, User } from 'lucide-react';
+import { CheckCircle2, ArrowRight, Building2, Laptop, RotateCcw, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../i18n/LanguageContext';
+import { desktopAuthPageText } from '../i18n/text/DesktopAuthPage';
+import { apiErrorText, settle } from '../i18n/text/apiErrors';
 
 import { AuthCard } from '../components/AuthCard';
 import { SeoHead } from '../components/SeoHead';
@@ -13,144 +16,160 @@ interface DesktopTenant {
   role: 'member' | 'org_admin';
 }
 
+interface AuthParams {
+  redirectUri: string;
+  state: string;
+  codeChallenge: string;
+  codeChallengeMethod?: string;
+  // A configured web page (VisionCloud panel) rather than the VisionStudio loopback callback.
+  portal: boolean;
+  // prompt=login: the client asks for a fresh sign-in, not the browser's existing session.
+  reauth: boolean;
+}
+
 export const DesktopAuthPage: React.FC = () => {
   const { user, loading } = useAuth();
-  const [params, setParams] = useState<{
-    redirectUri: string;
-    state: string;
-    codeChallenge?: string;
-    codeChallengeMethod?: string;
-    // A configured web page (VisionCloud panel) rather than the VisionStudio loopback callback.
-    portal: boolean;
-    // prompt=login: the client asks for a fresh sign-in, not the browser's existing session.
-    reauth: boolean;
-  } | null>(null);
+  const { locale } = useLanguage();
+  const text = desktopAuthPageText(locale);
+  const [params, setParams] = useState<AuthParams | null>(null);
   const [redirected, setRedirected] = useState(false);
   // The session is older than prompt=login allows: the user must sign in again here.
   const [needsSignIn, setNeedsSignIn] = useState(false);
+  // A problem with the link itself: retrying cannot help, the client must start again.
+  const [linkError, setLinkError] = useState('');
+  // A failure that may pass (network, server): shown with a Retry button.
   const [errorMsg, setErrorMsg] = useState('');
-  // Organizations the desktop session may act in; null until loaded.
-  const [tenants, setTenants] = useState<DesktopTenant[] | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  // Organizations the desktop session may act in, for the account they were loaded for.
+  const [orgs, setOrgs] = useState<{ userId: string; tenants: DesktopTenant[] } | null>(null);
   const [tenantId, setTenantId] = useState('');
+  // Another account signing in here (prompt=login) must never reuse the previous account's organizations.
+  const tenants = user && orgs?.userId === user.id ? orgs.tenants : null;
+  const choosesTenant = (tenants?.length ?? 0) > 1;
 
   useEffect(() => {
+    setOrgs(null);
+    setTenantId('');
     if (!user) return;
-    api<{ tenants?: DesktopTenant[]; current_tenant_id?: string | null }>('/api/orgs')
-      .then(({ ok, data }) => {
-        if (!ok) throw new Error('organizations');
-        const list = data.tenants || [];
-        setTenants(list);
-        setTenantId(data.current_tenant_id || list[0]?.tenant_id || '');
-      })
-      .catch(() => setErrorMsg('无法读取您所在的组织，请稍后重试'));
-  }, [user]);
-  const choosesTenant = (tenants?.length ?? 0) > 1;
+    let active = true;
+    void settle(api<{ tenants?: DesktopTenant[]; current_tenant_id?: string | null }>('/api/orgs')).then(result => {
+      if (!active) return;
+      if (!result.ok) { setErrorMsg(apiErrorText(locale, result, desktopAuthPageText(locale).orgsFailed)); return; }
+      const list = result.data.tenants || [];
+      setOrgs({ userId: user.id, tenants: list });
+      setTenantId(result.data.current_tenant_id || list[0]?.tenant_id || '');
+    });
+    return () => { active = false; };
+  }, [user?.id, attempt]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const urlParams = new URLSearchParams(window.location.search);
     const redirectUri = urlParams.get('redirect_uri') || '';
     const state = urlParams.get('state') || '';
-    const codeChallenge = urlParams.get('code_challenge') || undefined;
+    const codeChallenge = urlParams.get('code_challenge') || '';
     const codeChallengeMethod = urlParams.get('code_challenge_method') || undefined;
     const reauth = urlParams.get('prompt') === 'login';
+    const t = desktopAuthPageText(locale);
 
+    if (!redirectUri) { setLinkError(t.missingRedirect); return; }
     const loopback = /^http:\/\/(127\.0\.0\.1|localhost):\d{4,5}\/visionxr\/login$/.test(redirectUri);
-    if (!redirectUri || loopback) {
+    if (loopback) {
+      // Every client uses PKCE; the former token-in-URL flow was removed.
+      if (!codeChallenge) { setLinkError(t.clientNeedsPkce); return; }
       setParams({ redirectUri, state, codeChallenge, codeChallengeMethod, portal: false, reauth });
       return;
     }
     // Web pages receive only an authorization code, so they must use PKCE (S256)
     // and be listed exactly in the server's PORTAL_REDIRECT_URIS.
-    loadAuthConfig()
-      .then(config => {
-        if (!config) throw new Error('config');
-        if (!(config.portalRedirectUris || []).includes(redirectUri)) {
-          setErrorMsg('非法的重定向地址：必须为本机桌面客户端回环端口，或本站登记的管理后台地址。');
-        } else if (!codeChallenge || codeChallengeMethod !== 'S256' || !state) {
-          setErrorMsg('管理后台登录缺少 PKCE（S256）参数或 state。');
-        } else {
-          setParams({ redirectUri, state, codeChallenge, codeChallengeMethod, portal: true, reauth });
-        }
-      })
-      .catch(() => setErrorMsg('无法读取登录配置，请稍后重试'));
-  }, []);
+    let active = true;
+    void loadAuthConfig().then(config => {
+      if (!active) return;
+      if (!config) setErrorMsg(t.configFailed);
+      else if (!(config.portalRedirectUris || []).includes(redirectUri)) setLinkError(t.invalidRedirect);
+      else if (!codeChallenge || codeChallengeMethod !== 'S256' || !state) setLinkError(t.portalNeedsPkce);
+      else setParams({ redirectUri, state, codeChallenge, codeChallengeMethod, portal: true, reauth });
+    });
+    return () => { active = false; };
+  }, [attempt]);
+
+  const retry = () => { setErrorMsg(''); setAttempt(n => n + 1); };
 
   const handleAuthorize = async () => {
-    if (!user || !params || !params.redirectUri) return;
+    if (!user || !params || !tenants) return;
     setErrorMsg('');
-    try {
-      const callbackUrl = new URL(params.redirectUri);
-      callbackUrl.searchParams.set('state', params.state);
-
-      if (params.codeChallenge) {
-        // Modern PKCE flow: fetch short-lived authorization code without leaking JWT into URL
-        const response = await api<{ code?: string; error?: string }>('/api/auth/desktop-code', {
-          code_challenge: params.codeChallenge,
-          code_challenge_method: params.codeChallengeMethod || 'S256',
-          ...(tenantId ? { tenant_id: tenantId } : {}),
-          // Five minutes, the lifetime of the code itself.
-          ...(params.reauth ? { max_age: 300 } : {}),
-        });
-        const body = response.data;
-        if (response.status === 401 && body.error === 'login_required') {
-          setNeedsSignIn(true);
-          return;
-        }
-        if (!response.ok || !body.code) {
-          throw new Error(body.error || '获取桌面授权码失败');
-        }
-        callbackUrl.searchParams.set('code', body.code);
-      } else {
-        // Every client uses PKCE; the former token-in-URL flow was removed.
-        throw new Error('客户端未提供 PKCE 参数，请升级 VisionStudio 后重试');
-      }
-
-      setRedirected(true);
-      window.location.href = callbackUrl.toString();
-    } catch (error) {
-      setErrorMsg(error instanceof Error ? error.message : '桌面授权失败，请稍后重试');
+    const callbackUrl = new URL(params.redirectUri);
+    callbackUrl.searchParams.set('state', params.state);
+    // Fetch a short-lived authorization code instead of putting a token in the URL.
+    const response = await settle(api<{ code?: string; error?: string }>('/api/auth/desktop-code', {
+      code_challenge: params.codeChallenge,
+      code_challenge_method: params.codeChallengeMethod || 'S256',
+      // The server checks the return address and binds it into the code.
+      redirect_uri: params.redirectUri,
+      ...(tenantId ? { tenant_id: tenantId } : {}),
+      // Five minutes, the lifetime of the code itself.
+      ...(params.reauth ? { max_age: 300 } : {}),
+    }));
+    if (response.status === 401 && response.data.error === 'login_required') {
+      setNeedsSignIn(true);
+      return;
     }
+    if (!response.ok || !response.data.code) {
+      setErrorMsg(apiErrorText(locale, response, text.authorizeFailed));
+      return;
+    }
+    callbackUrl.searchParams.set('code', response.data.code);
+    setRedirected(true);
+    window.location.href = callbackUrl.toString();
   };
 
   useEffect(() => {
     // Auto redirect only when there is no organization to choose.
-    if (user && params?.redirectUri && tenants && !choosesTenant && !redirected && !errorMsg && !needsSignIn) {
+    if (user && params && tenants && !choosesTenant && !redirected && !errorMsg && !linkError && !needsSignIn) {
       const timer = setTimeout(() => {
         void handleAuthorize();
       }, 800);
       return () => clearTimeout(timer);
     }
-  }, [user, params, tenants, choosesTenant, redirected, errorMsg, needsSignIn]);
+  }, [user, params, tenants, choosesTenant, redirected, errorMsg, linkError, needsSignIn]);
+
+  const portal = params?.portal ?? false;
+  const portalHost = (() => { try { return params ? new URL(params.redirectUri).host : ''; } catch { return ''; } })();
 
   return (
     <div className="min-h-screen bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100 font-sans pt-32 pb-24 flex items-center justify-center px-4">
       <SeoHead
         noindex
-        title={params?.portal ? 'VisionCloud 管理后台登录 — VISIONGO' : 'VisionStudio 授权登录 — VISIONGO'}
-        description="通过官方统一账号安全登录 VisionStudio 工业智能体桌面应用。"
+        title={portal ? text.seoTitlePortal : text.seoTitle}
+        description={text.seoDescription}
         canonicalPath="/auth/desktop"
       />
 
       <div className="max-w-md w-full p-8 rounded-3xl bg-white border border-zinc-200 shadow-xl dark:bg-zinc-900/80 dark:border-zinc-800 dark:shadow-2xl text-center space-y-6 tech-grid">
         <div className="w-16 h-16 rounded-2xl bg-zinc-100 border border-zinc-200 text-emerald-700 dark:bg-zinc-950 dark:border-zinc-800 dark:text-emerald-400 flex items-center justify-center mx-auto shadow-inner">
-          <Laptop className="w-8 h-8" />
+          <Laptop className="w-8 h-8" aria-hidden="true" />
         </div>
 
         <div>
-          <h2 className="text-2xl font-bold text-zinc-950 dark:text-white tracking-tight">
-            {params?.portal ? '登录 VisionCloud 管理后台' : '授权登录 VisionStudio'}
-          </h2>
+          <h1 className="text-2xl font-bold text-zinc-950 dark:text-white tracking-tight">
+            {portal ? text.titlePortal : text.title}
+          </h1>
           <p className="text-zinc-600 dark:text-zinc-400 text-xs mt-2">
-            {params?.portal
-              ? `授权后将返回 ${new URL(params.redirectUri).host} 的管理后台。`
-              : '授权后，VisionStudio 桌面客户端将同步您的云端身份与组织 Credits 配额。'}
+            {portal ? text.leadPortal(portalHost) : text.lead}
           </p>
         </div>
 
-        {errorMsg ? (
-          <div className="p-4 rounded-xl bg-red-50 border border-red-300 text-red-700 dark:bg-red-950/40 dark:border-red-800 dark:text-red-300 text-sm">
-            {errorMsg}
+        {linkError || errorMsg ? (
+          <div className="space-y-4">
+            <div role="alert" className="p-4 rounded-xl bg-red-50 border border-red-300 text-red-700 dark:bg-red-950/40 dark:border-red-800 dark:text-red-300 text-sm">
+              {linkError || errorMsg}
+            </div>
+            {!linkError && (
+              <button type="button" onClick={retry} className="btn-secondary w-full">
+                <RotateCcw className="w-4 h-4" aria-hidden="true" />
+                <span>{text.retry}</span>
+              </button>
+            )}
           </div>
         ) : loading ? (
           <div className="py-8 flex justify-center">
@@ -159,22 +178,22 @@ export const DesktopAuthPage: React.FC = () => {
         ) : !user || needsSignIn ? (
           <div className="space-y-4">
             <p className="text-zinc-700 dark:text-zinc-300 text-sm">
-              {needsSignIn ? '客户端要求重新登录确认身份，请再次登录您的 VISIONGO 账号：' : '请先登录或注册您的 VISIONGO 账号：'}
+              {needsSignIn ? text.signInAgain : text.signInFirst}
             </p>
             <div>
               <AuthCard onSuccess={() => setNeedsSignIn(false)} />
             </div>
             <p className="text-xs text-zinc-500">
-              {params?.portal ? '登录成功后将自动返回管理后台。' : '登录成功后将自动返回 VisionStudio 客户端。'}
+              {portal ? text.returnPortal : text.returnStudio}
             </p>
           </div>
         ) : redirected ? (
           <div className="space-y-4 py-4">
-            <CheckCircle2 className="w-12 h-12 text-emerald-600 dark:text-emerald-400 mx-auto animate-bounce" />
-            <p className="text-emerald-700 dark:text-emerald-300 font-medium">
-              {params?.portal ? '✓ 授权成功！正在返回管理后台...' : '✓ 授权成功！正在返回桌面应用...'}
+            <CheckCircle2 className="w-12 h-12 text-emerald-600 dark:text-emerald-400 mx-auto animate-bounce" aria-hidden="true" />
+            <p role="status" className="text-emerald-700 dark:text-emerald-300 font-medium">
+              {portal ? text.donePortal : text.doneStudio}
             </p>
-            {!params?.portal && <p className="text-xs text-zinc-500">若浏览器未自动关闭，您可以安全关闭本标签页。</p>}
+            {!portal && <p className="text-xs text-zinc-500">{text.closeTab}</p>}
           </div>
         ) : (
           <div className="space-y-5">
@@ -190,7 +209,7 @@ export const DesktopAuthPage: React.FC = () => {
 
             {choosesTenant && tenants && (
               <fieldset className="space-y-2 text-left">
-                <legend className="text-xs text-zinc-600 dark:text-zinc-400 mb-2">选择本次登录使用的组织：</legend>
+                <legend className="text-xs text-zinc-600 dark:text-zinc-400 mb-2">{text.chooseOrg}</legend>
                 {tenants.map(tenant => (
                   <label
                     key={tenant.tenant_id}
@@ -209,19 +228,21 @@ export const DesktopAuthPage: React.FC = () => {
                     <Building2 className="w-4 h-4 text-zinc-500 shrink-0" />
                     <span className="flex-1 truncate text-zinc-800 dark:text-zinc-200">{tenant.name}</span>
                     <span className="text-[10px] text-zinc-500">
-                      {tenant.type === 'personal' ? '个人' : tenant.role === 'org_admin' ? '管理员' : '成员'}
+                      {tenant.type === 'personal' ? text.personal : tenant.role === 'org_admin' ? text.admin : text.member}
                     </span>
                   </label>
                 ))}
               </fieldset>
             )}
 
+            {!tenants && <p role="status" className="text-xs text-zinc-500">{text.loadingOrgs}</p>}
             <button
-              disabled={!tenants}
+              type="button"
+              disabled={!tenants || !params}
               onClick={() => void handleAuthorize()}
               className="btn-primary w-full"
             >
-              <span>立即确认授权</span>
+              <span>{text.authorize}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>

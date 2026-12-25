@@ -1,43 +1,40 @@
 import React, { useState, useEffect } from 'react';
 import { loadAuthConfig } from '../lib/api';
-import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../i18n/LanguageContext';
 import { gitHubSignInButtonText } from '../i18n/text/GitHubSignInButton';
 
 interface GitHubSignInButtonProps {
-  onSuccess?: () => void;
   className?: string;
 }
 
 export const GitHubSignInButton: React.FC<GitHubSignInButtonProps> = ({ className = '' }) => {
-  const { loginWithGitHub } = useAuth();
   const { locale } = useLanguage();
   const [loading, setLoading] = useState(false);
-  const [githubClientId, setGithubClientId] = useState<string | null>(() => {
-    return import.meta.env.VITE_GITHUB_CLIENT_ID || null;
-  });
+  // undefined while the sign-in configuration is still loading.
+  const [githubClientId, setGithubClientId] = useState<string | null | undefined>(() => import.meta.env.VITE_GITHUB_CLIENT_ID || undefined);
 
   useEffect(() => {
-    if (!githubClientId) {
-      void loadAuthConfig().then(config => {
-        const id = config?.githubClientId;
-        if (id && !id.includes('your_github_client_id')) setGithubClientId(id);
-      });
-    }
+    if (githubClientId !== undefined) return;
+    void loadAuthConfig().then(config => {
+      const id = config?.githubClientId;
+      setGithubClientId(id && !id.includes('your_github_client_id') ? id : null);
+    });
   }, [githubClientId]);
 
-  const handleSignIn = async () => {
-    setLoading(true);
-    if (githubClientId) {
-      // Real GitHub OAuth redirect
-      // Keep the query: the desktop sign-in page carries the PKCE handshake in it.
-      const returnUrl = encodeURIComponent(`${window.location.pathname}${window.location.search}`);
-      window.location.href = `/api/auth/github?returnUrl=${returnUrl}`;
-      return;
-    }
+  // Coming back with the browser's Back button restores this page from the back/forward cache with
+  // "connecting" still showing: clear it.
+  useEffect(() => {
+    const reset = (event: PageTransitionEvent) => { if (event.persisted) setLoading(false); };
+    window.addEventListener('pageshow', reset);
+    return () => window.removeEventListener('pageshow', reset);
+  }, []);
 
-    await loginWithGitHub();
-    setLoading(false);
+  const handleSignIn = () => {
+    if (!githubClientId) return;
+    setLoading(true);
+    // Keep the query: the desktop sign-in page carries the PKCE handshake in it.
+    const returnUrl = encodeURIComponent(`${window.location.pathname}${window.location.search}`);
+    window.location.href = `/api/auth/github?returnUrl=${returnUrl}`;
   };
 
   const isConfigured = Boolean(githubClientId);
@@ -45,11 +42,12 @@ export const GitHubSignInButton: React.FC<GitHubSignInButtonProps> = ({ classNam
   return (
     <div className={`flex flex-col items-center gap-1.5 w-full ${className}`}>
       <button
+        type="button"
         onClick={handleSignIn}
         disabled={loading || !isConfigured}
         className="w-full max-w-[280px] py-2.5 px-4 rounded-full bg-white hover:bg-zinc-100 border border-zinc-300 text-xs text-zinc-800 hover:text-zinc-950 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:border-zinc-700 dark:text-zinc-300 dark:hover:text-white flex items-center justify-center gap-2.5 transition-colors cursor-pointer shadow-sm"
       >
-        <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
+        <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
           <path
             fillRule="evenodd"
             clipRule="evenodd"
@@ -63,8 +61,8 @@ export const GitHubSignInButton: React.FC<GitHubSignInButtonProps> = ({ classNam
         </span>
       </button>
 
-      {!isConfigured && (
-        <p className="text-[11px] text-amber-500/80 text-center max-w-[280px]">
+      {githubClientId === null && (
+        <p className="text-[11px] text-amber-700 dark:text-amber-300 text-center max-w-[280px]">
           {gitHubSignInButtonText(locale).githubSignIn}
         </p>
       )}
