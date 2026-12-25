@@ -15,14 +15,16 @@ function focusElement(element: HTMLElement) {
  * page's <h1> (falling back to <main>) so screen readers announce the new page. A lazily loaded
  * page may not have committed yet, so this retries for a short while. Returns a cancel function.
  */
-function revealTarget(hash: string): () => void {
+function revealTarget(hash: string, stale?: { heading: Element | null; text: string }): () => void {
   let stopped = false;
   let tries = 0;
   let timer: ReturnType<typeof setTimeout>;
   const attempt = () => {
     if (stopped) return;
     const main = document.getElementById('main-content');
-    const target = hash ? document.getElementById(hash) : main?.querySelector<HTMLElement>('h1');
+    let target = hash ? document.getElementById(hash) : main?.querySelector<HTMLElement>('h1') ?? null;
+    // The previous page stays on screen until a lazily loaded page commits: wait for a new heading.
+    if (target && !hash && stale && target === stale.heading && target.textContent === stale.text) target = null;
     if (target) {
       if (hash) target.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
       focusElement(target);
@@ -45,9 +47,15 @@ export function useSiteLocation(locale: SupportedLocale, initialPath?: string) {
   const navigated = useRef(false);
   // Bumped to reveal the same #anchor again when its link is clicked twice.
   const [revealCount, setRevealCount] = useState(0);
+  // The page heading shown when the visitor navigated away, so focus waits for the new page's heading.
+  const staleHeading = useRef<{ heading: Element | null; text: string } | undefined>(undefined);
+  const rememberHeading = () => {
+    const heading = document.querySelector('#main-content h1');
+    staleHeading.current = { heading, text: heading?.textContent ?? '' };
+  };
 
   useEffect(() => {
-    const update = () => { navigated.current = true; setLocation(locationPath()); };
+    const update = () => { navigated.current = true; rememberHeading(); setLocation(locationPath()); };
     window.addEventListener('popstate', update);
     return () => window.removeEventListener('popstate', update);
   }, []);
@@ -59,6 +67,7 @@ export function useSiteLocation(locale: SupportedLocale, initialPath?: string) {
       if (new URL(next, window.location.origin).hash) setRevealCount(count => count + 1);
       return;
     }
+    rememberHeading();
     window.history.pushState({}, '', next);
     setLocation(next);
     if (!new URL(next, window.location.origin).hash) window.scrollTo(0, 0);
@@ -71,7 +80,7 @@ export function useSiteLocation(locale: SupportedLocale, initialPath?: string) {
     // On first load the browser has already scrolled to the hash of a prerendered page;
     // a lazily rendered page (no prerender) still needs the scroll.
     if (!navigated.current && (!hash || document.getElementById(hash))) return;
-    return revealTarget(hash);
+    return revealTarget(hash, staleHeading.current);
   }, [location, revealCount]);
 
   /** Click handler for the page shell: same-site links navigate without a reload. */
