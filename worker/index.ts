@@ -71,15 +71,13 @@ async function cleanUp(env: Env): Promise<void> {
       db.prepare('DELETE FROM email_verification_codes WHERE expires_at <= ?').bind(now),
       db.prepare('DELETE FROM desktop_auth_code_redemptions WHERE expires_at <= ?').bind(now),
     ])],
-    // Refresh tokens: expired a day ago, and used ones a day after rotation (past the reuse grace; a copy
-    // presented later is refused as unknown instead of ending the sign-in). The first token of each
-    // sign-in stays, as it records when that computer signed in.
-    ['desktop refresh tokens', () => db.batch([
-      db.prepare('DELETE FROM desktop_refresh_tokens WHERE expires_at < ?').bind(dayAgo),
-      db.prepare(`DELETE FROM desktop_refresh_tokens WHERE used_at IS NOT NULL AND used_at < ?
-                    AND created_at > (SELECT MIN(f.created_at) FROM desktop_refresh_tokens f WHERE f.family_id = desktop_refresh_tokens.family_id)`)
-        .bind(dayAgo),
-    ])],
+    // Refresh tokens expired a day ago. Used tokens stay until they expire, so a stolen copy presented
+    // later still ends the whole sign-in (reuse detection). The first token of a sign-in stays while the
+    // sign-in is alive, as it records when that computer signed in.
+    ['desktop refresh tokens', () => db.prepare(`DELETE FROM desktop_refresh_tokens WHERE expires_at < ?
+        AND (created_at > (SELECT MIN(f.created_at) FROM desktop_refresh_tokens f WHERE f.family_id = desktop_refresh_tokens.family_id)
+             OR NOT EXISTS (SELECT 1 FROM desktop_refresh_tokens l WHERE l.family_id = desktop_refresh_tokens.family_id AND l.expires_at >= ?))`)
+      .bind(dayAgo, dayAgo).run()],
     ['inquiry notifications', () => dispatchInquiries(env)],
     ['inquiry Cloud forward', () => forwardInquiries(env)],
   ];
