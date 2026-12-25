@@ -50,6 +50,9 @@ export async function receiveInquiry(request: Request, env: Env, ctx: ExecutionC
   try {
     const db = requireDatabase(env);
     if (!await allowRequest(env, 'contact', inquiry.email, 5, 3600)) return json({ error: 'Too many inquiries. Please try later.' }, 429);
+    // Per address too, so one sender cannot fill the inbox with a new email each time.
+    const address = request.headers.get('CF-Connecting-IP');
+    if (address && !await allowRequest(env, 'contact-ip', address, 10, 3600)) return json({ error: 'Too many inquiries. Please try later.' }, 429);
     const id = `VG-${crypto.randomUUID()}`;
     await db.prepare(
       'INSERT INTO contact_inquiries (id, submission_id, name, email, company, country, product, message, locale, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(submission_id) DO NOTHING'

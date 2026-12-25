@@ -141,7 +141,11 @@ export async function revokeWithRefreshToken(env: Env, token: string, scope: 'de
   if (!payload) return null;
   const row = await tokenRow(env, payload.jti);
   if (!row || row.user_id !== payload.userId) return null;
-  return scope === 'all' ? revokeUserSessions(env, row.user_id) : revokeFamily(env, row.family_id);
+  if (scope === 'device') return revokeFamily(env, row.family_id);
+  // Signing out everywhere needs a token that still works (a used one only within the grace of a lost answer):
+  // an old copy of a revoked or long-rotated token must not end the user's other computers.
+  if (row.revoked_at || (row.used_at && Date.now() - Date.parse(row.used_at) > REUSE_GRACE_MS)) return null;
+  return revokeUserSessions(env, row.user_id);
 }
 
 interface SessionRow {

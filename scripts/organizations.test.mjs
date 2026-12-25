@@ -91,6 +91,13 @@ async function desktopLogin(env, userId, tenantId) {
   return call(env, '/api/auth/token', { body: { grant_type: 'authorization_code', code: code.body.code, code_verifier: verifier } });
 }
 
+/** The invited user accepts on the account page (an existing account is never added without that). */
+async function acceptInvite(env, userId, orgId) {
+  const accepted = await call(env, '/api/orgs/invitations/accept', { cookie: await cookieFor(userId), body: { org_id: orgId } });
+  assert.equal(accepted.status, 200);
+  return accepted;
+}
+
 async function enterprise(env, admin, name = '某工厂 A') {
   const created = await call(env, '/api/orgs', { cookie: await cookieFor(admin), body: { name, admin_email: 'boss@factory.example' } });
   assert.equal(created.status, 201);
@@ -115,7 +122,10 @@ test('desktop token carries the selected organization, both audiences and the ef
   const boss = addUser(env, 'boss', 'Boss@Factory.example');
   const orgId = await enterprise(env, root.id);
 
-  // An existing account joins the new organization at once and works in it by default.
+  // An existing account is invited, not added: it is not a member until its owner accepts.
+  assert.deepEqual((await desktopLogin(env, boss.id)).body.tenants.map(item => item.tenant_id), [boss.tenant]);
+  await acceptInvite(env, boss.id, orgId);
+  // Once accepted it works in the new organization by default.
   const first = await desktopLogin(env, boss.id);
   assert.equal(first.status, 200);
   assert.equal(first.body.tenant_id, orgId);
@@ -173,10 +183,10 @@ test('token answers list the active members, so a station can end the PINs of pe
   const boss = addUser(env, 'boss', 'boss@factory.example');
   const alice = addUser(env, 'alice', 'alice@factory.example');
   const orgId = await enterprise(env, root.id);
-  await desktopLogin(env, boss.id);
+  await acceptInvite(env, boss.id, orgId);
   const bossCookie = await cookieFor(boss.id);
   assert.equal((await call(env, `/api/orgs/${orgId}/members`, { cookie: bossCookie, body: { email: 'alice@factory.example', role: 'member' } })).status, 201);
-  await desktopLogin(env, alice.id, orgId);  // accepts the invitation
+  await acceptInvite(env, alice.id, orgId);
 
   const station = await desktopLogin(env, boss.id, orgId);
   assert.equal(station.status, 200);
@@ -200,10 +210,10 @@ test('offline files for stations without internet are signed, typed for Studio a
   const alice = addUser(env, 'alice', 'alice@factory.example');
   const eve = addUser(env, 'eve', 'eve@example.com');
   const orgId = await enterprise(env, root.id);
-  await desktopLogin(env, boss.id);
+  await acceptInvite(env, boss.id, orgId);
   const bossCookie = await cookieFor(boss.id);
   assert.equal((await call(env, `/api/orgs/${orgId}/members`, { cookie: bossCookie, body: { email: 'alice@factory.example', role: 'member' } })).status, 201);
-  await desktopLogin(env, alice.id, orgId);
+  await acceptInvite(env, alice.id, orgId);
   const aliceCookie = await cookieFor(alice.id);
 
   const card = await call(env, '/api/auth/offline-engineer-file', { cookie: aliceCookie, body: { tenant_id: orgId } });
@@ -214,7 +224,7 @@ test('offline files for stations without internet are signed, typed for Studio a
   assert.deepEqual(claims.aud, ['visionstudio']);
   assert.equal(claims.sub, alice.id);
   assert.equal(claims.tenant_id, orgId);
-  assert.equal(claims.exp, undefined);
+  assert.equal(claims.exp - claims.iat, 30 * 24 * 3600);  // valid for 30 days
 
   // A member cannot export the member list; an administrator can.
   assert.equal((await call(env, '/api/auth/offline-member-list', { cookie: aliceCookie, body: { tenant_id: orgId } })).status, 403);
@@ -239,9 +249,10 @@ test('a removed member can no longer refresh into the organization but can switc
   const boss = addUser(env, 'boss', 'boss@factory.example');
   const alice = addUser(env, 'alice', 'alice@factory.example');
   const orgId = await enterprise(env, root.id);
-  await desktopLogin(env, boss.id);
+  await acceptInvite(env, boss.id, orgId);
   const bossCookie = await cookieFor(boss.id);
   assert.equal((await call(env, `/api/orgs/${orgId}/members`, { cookie: bossCookie, body: { email: 'Alice@Factory.example', role: 'member' } })).status, 201);
+  await acceptInvite(env, alice.id, orgId);
 
   const session = await desktopLogin(env, alice.id, orgId);
   assert.equal(session.status, 200);
@@ -262,7 +273,7 @@ test('a removed member can no longer refresh into the organization but can switc
   assert.equal(back.body.tenant_id, alice.tenant);
   assert.deepEqual(back.body.tenants.map(item => item.tenant_id), [alice.tenant]);
   const events = env.DB.sqlite.prepare('SELECT action, target_email FROM organization_events WHERE org_id = ? ORDER BY created_at, rowid').all(orgId);
-  assert.deepEqual(events.map(row => row.action), ['organization.created', 'member.added', 'member.removed']);
+  assert.deepEqual(events.map(row => row.action), ['organization.created', 'member.joined', 'member.invited', 'member.joined', 'member.removed']);
 });
 
 test('a refresh token that was never recorded is refused, even when correctly signed', async () => {
@@ -356,7 +367,7 @@ test('organization administration keeps an administrator and stays inside its pe
   const boss = addUser(env, 'boss', 'boss@factory.example');
   const bob = addUser(env, 'bob', 'bob@factory.example');
   const orgId = await enterprise(env, root.id);
-  await desktopLogin(env, boss.id);
+  await acceptInvite(env, boss.id, orgId);
   const bossCookie = await cookieFor(boss.id);
   const bobCookie = await cookieFor(bob.id);
 
@@ -366,13 +377,16 @@ test('organization administration keeps an administrator and stays inside its pe
 
   await call(env, `/api/orgs/${orgId}/members`, { cookie: bossCookie, body: { email: 'bob@factory.example' } });
   assert.equal((await call(env, `/api/orgs/${orgId}/members`, { cookie: bossCookie, body: { email: 'bob@factory.example' } })).status, 409);
-  await desktopLogin(env, bob.id);
+  await acceptInvite(env, bob.id, orgId);
   assert.equal((await call(env, `/api/orgs/${orgId}/members`, { cookie: bobCookie, body: { email: 'mallory@example.com' } })).status, 403);
 
   assert.equal((await call(env, `/api/orgs/${boss.tenant}/members`, { cookie: bossCookie, body: { email: 'bob@factory.example' } })).status, 400);
   assert.equal((await call(env, `/api/orgs/${orgId}/status`, { cookie: bossCookie, body: { status: 'suspended' } })).status, 403);
   assert.equal((await call(env, `/api/orgs/${orgId}/status`, { cookie: await cookieFor(root.id), body: { status: 'suspended' } })).status, 200);
   assert.deepEqual((await desktopLogin(env, bob.id)).body.tenants.map(item => item.tenant_id), [bob.tenant]);
+  // A suspended organization's administrators can read but not change it; platform administrators can.
+  assert.equal((await call(env, `/api/orgs/${orgId}/members`, { cookie: bossCookie, body: { email: 'new@factory.example' } })).status, 403);
+  assert.equal((await call(env, `/api/orgs/${orgId}/ai-data-authorization`, { cookie: bossCookie, body: { authorized: true } })).status, 403);
 
   const members = await call(env, `/api/orgs/${orgId}/members`, { cookie: bossCookie });
   assert.deepEqual(members.body.members.map(item => [item.email, item.role, item.status]),
@@ -464,9 +478,9 @@ async function creditsSetup() {
   const bob = addUser(env, 'bob', 'bob@factory.example');
   const eve = addUser(env, 'eve', 'eve@elsewhere.example');
   const orgId = await enterprise(env, root.id);
-  await call(env, '/api/orgs', { cookie: await cookieFor(boss.id) });  // accept the admin invitation
+  await acceptInvite(env, boss.id, orgId);  // accept the admin invitation
   await call(env, `/api/orgs/${orgId}/members`, { cookie: await cookieFor(boss.id), body: { email: 'bob@factory.example', role: 'member' } });
-  await call(env, '/api/orgs', { cookie: await cookieFor(bob.id) });
+  await acceptInvite(env, bob.id, orgId);
   return { env, root, boss, bob, eve, orgId };
 }
 
@@ -589,9 +603,9 @@ test('data authorization for VisionCloud AI is off by default and set by the org
   const worker = addUser(env, 'worker', 'worker@factory.example');
   const orgId = await enterprise(env, root.id);
   const bossCookie = await cookieFor(boss.id);
-  await desktopLogin(env, boss.id);  // accepts the invitation
+  await acceptInvite(env, boss.id, orgId);
   assert.equal((await call(env, `/api/orgs/${orgId}/members`, { cookie: bossCookie, body: { email: 'worker@factory.example', role: 'member' } })).status, 201);
-  await desktopLogin(env, worker.id);
+  await acceptInvite(env, worker.id, orgId);
 
   // Off for a new organization: the token and the token response say so.
   const before = await desktopLogin(env, worker.id, orgId);
@@ -853,4 +867,123 @@ test('an invited engineer who signs up works in the enterprise organization by d
   // An explicit later choice of the personal organization is kept.
   await desktopLogin(env, engineer.user.id, engineer.user.tenantId);
   assert.equal((await desktopLogin(env, engineer.user.id)).body.tenant_id, engineer.user.tenantId);
+});
+
+test('an existing account is invited, decides itself, and nobody else changes its default organization', async () => {
+  const env = environment();
+  const root = addUser(env, 'root', 'root@visiongo.app', 'super_admin');
+  const boss = addUser(env, 'boss', 'boss@factory.example');
+  const carol = addUser(env, 'carol', 'carol@example.com');
+  const dave = addUser(env, 'dave', 'dave@example.com');
+  const orgId = await enterprise(env, root.id);
+  const lastTenant = id => env.DB.sqlite.prepare('SELECT last_tenant_id FROM users WHERE id = ?').get(id).last_tenant_id;
+
+  // The organization's administrator invitation waits for boss; it is listed on boss's account page only.
+  const bossCookie = await cookieFor(boss.id);
+  const pending = await call(env, '/api/orgs', { cookie: bossCookie });
+  assert.deepEqual(pending.body.invitations.map(item => [item.org_id, item.name, item.role]), [[orgId, '某工厂 A', 'admin']]);
+  assert.deepEqual(pending.body.tenants.map(item => item.tenant_id), [boss.tenant]);
+  assert.deepEqual((await call(env, '/api/orgs', { cookie: await cookieFor(carol.id) })).body.invitations, []);
+  assert.equal(lastTenant(boss.id), null);
+  await acceptInvite(env, boss.id, orgId);
+  assert.equal(lastTenant(boss.id), orgId);
+
+  // Carol works in her personal organization; an invitation does not move her.
+  await desktopLogin(env, carol.id, carol.tenant);
+  const invited = await call(env, `/api/orgs/${orgId}/members`, { cookie: bossCookie, body: { email: 'carol@example.com' } });
+  assert.deepEqual([invited.status, invited.body.member.status, invited.body.member.has_account], [201, 'invited', true]);
+  assert.equal(lastTenant(carol.id), carol.tenant);
+  assert.deepEqual((await desktopLogin(env, carol.id)).body.tenants.map(item => item.tenant_id), [carol.tenant]);
+  assert.equal((await desktopLogin(env, carol.id, orgId)).status, 403);
+  // Someone else cannot accept it for her.
+  assert.equal((await call(env, '/api/orgs/invitations/accept', { cookie: await cookieFor(dave.id), body: { org_id: orgId } })).status, 404);
+  // She declines; the administrator may invite again, and then she accepts.
+  assert.equal((await call(env, '/api/orgs/invitations/decline', { cookie: await cookieFor(carol.id), body: { org_id: orgId } })).body.member.status, 'removed');
+  assert.equal((await call(env, '/api/orgs/invitations/accept', { cookie: await cookieFor(carol.id), body: { org_id: orgId } })).status, 404);
+  assert.equal((await call(env, `/api/orgs/${orgId}/members`, { cookie: bossCookie, body: { email: 'carol@example.com' } })).status, 201);
+  await acceptInvite(env, carol.id, orgId);
+  assert.equal((await desktopLogin(env, carol.id, orgId)).status, 200);
+  const actions = env.DB.sqlite.prepare("SELECT action FROM organization_events WHERE target_email = 'carol@example.com' ORDER BY created_at, rowid").all();
+  assert.deepEqual(actions.map(row => row.action), ['member.invited', 'member.declined', 'member.invited', 'member.joined']);
+
+  // A suspended organization's invitations cannot be accepted.
+  assert.equal((await call(env, `/api/orgs/${orgId}/members`, { cookie: bossCookie, body: { email: 'dave@example.com' } })).status, 201);
+  await call(env, `/api/orgs/${orgId}/status`, { cookie: await cookieFor(root.id), body: { status: 'suspended' } });
+  assert.deepEqual((await call(env, '/api/orgs', { cookie: await cookieFor(dave.id) })).body.invitations, []);
+  assert.equal((await call(env, '/api/orgs/invitations/accept', { cookie: await cookieFor(dave.id), body: { org_id: orgId } })).status, 404);
+});
+
+test('two administrators demoting each other at once still leave one', async () => {
+  const env = environment();
+  const root = addUser(env, 'root', 'root@visiongo.app', 'super_admin');
+  const boss = addUser(env, 'boss', 'boss@factory.example');
+  const amy = addUser(env, 'amy', 'amy@factory.example');
+  const orgId = await enterprise(env, root.id);
+  await acceptInvite(env, boss.id, orgId);
+  const bossCookie = await cookieFor(boss.id);
+  await call(env, `/api/orgs/${orgId}/members`, { cookie: bossCookie, body: { email: 'amy@factory.example', role: 'admin' } });
+  await acceptInvite(env, amy.id, orgId);
+  const answers = await Promise.all([
+    call(env, `/api/orgs/${orgId}/members/role`, { cookie: bossCookie, body: { email: 'amy@factory.example', role: 'member' } }),
+    call(env, `/api/orgs/${orgId}/members/remove`, { cookie: await cookieFor(amy.id), body: { email: 'boss@factory.example' } }),
+  ]);
+  // One wins; the other is refused (409, or 403 when it was no longer an administrator by then).
+  assert.equal(answers.filter(item => item.status === 200).length, 1);
+  assert.equal(env.DB.sqlite.prepare("SELECT count(*) AS n FROM organization_members WHERE org_id = ? AND status = 'active' AND role = 'admin'").get(orgId).n, 1);
+});
+
+test('authorization codes are S256 only, single-use and bound to the redirect_uri the page named', async () => {
+  const env = { ...environment(), PORTAL_REDIRECT_URIS: 'https://cloud.example.test/v1/admin' };
+  const user = addUser(env, 'pkce', 'pkce@example.com');
+  const cookie = await cookieFor(user.id);
+  const issue = body => call(env, '/api/auth/desktop-code', { cookie, body: { code_challenge: challenge, ...body } });
+  const redeem = (code, extra = {}) => call(env, '/api/auth/token', { body: { grant_type: 'authorization_code', code, code_verifier: verifier, ...extra } });
+
+  assert.equal((await issue({ code_challenge_method: 'plain' })).status, 400);
+  assert.equal((await issue({ code_challenge: 'short' })).status, 400);
+  assert.equal((await issue({ code_challenge: `${challenge}!` })).status, 400);
+  assert.equal((await issue({ redirect_uri: 'https://evil.example/cb' })).status, 400);
+
+  // Redeemed once only, also when two requests race.
+  const code = (await issue({ code_challenge_method: 'S256' })).body.code;
+  const both = await Promise.all([redeem(code), redeem(code)]);
+  assert.deepEqual(both.map(item => item.status).sort(), [200, 400]);
+  assert.equal((await redeem(code)).body.error, 'invalid_grant');
+  assert.equal(env.DB.sqlite.prepare('SELECT count(*) AS n FROM desktop_auth_code_redemptions').get().n, 1);
+  // A wrong verifier does not use the code up.
+  const second = (await issue({})).body.code;
+  assert.equal((await call(env, '/api/auth/token', { body: { grant_type: 'authorization_code', code: second, code_verifier: 'w'.repeat(64) } })).status, 400);
+  assert.equal((await redeem(second)).status, 200);
+
+  // The redirect_uri the page named must match when the client sends one; clients that send none still work.
+  const loopback = 'http://127.0.0.1:53682/visionxr/login';
+  const bound = (await issue({ redirect_uri: loopback })).body.code;
+  assert.equal((await redeem(bound, { redirect_uri: 'http://127.0.0.1:1234/visionxr/login' })).status, 400);
+  assert.equal((await redeem(bound, { redirect_uri: loopback })).status, 200);
+  const portal = (await issue({ redirect_uri: 'https://cloud.example.test/v1/admin' })).body.code;
+  assert.equal((await redeem(portal)).status, 200);
+});
+
+test('only a working refresh token signs out everywhere; a password change may end desktop sign-ins too', async () => {
+  const env = environment();
+  const registered = await auth.registerUserWithEmail(env, 'desk@example.com', 'first1234');
+  const id = registered.user.id;
+  const office = await desktopLogin(env, id);
+  const lab = await desktopLogin(env, id);
+  assert.equal((await call(env, '/api/auth/revoke', { body: { refresh_token: office.body.refresh_token, scope: 'device' } })).status, 200);
+  // The revoked office token cannot end the lab sign-in.
+  assert.equal((await call(env, '/api/auth/revoke', { body: { refresh_token: office.body.refresh_token, scope: 'all' } })).status, 401);
+  assert.equal((await call(env, '/api/auth/refresh', { body: { refresh_token: lab.body.refresh_token } })).status, 200);
+
+  // By default a password change keeps desktop sign-ins; revoke_desktop_sessions ends them.
+  const cookie = await cookieFor(id);
+  const kept = await call(env, '/api/account/password', { cookie, body: { current_password: 'first1234', new_password: 'second1234' } });
+  assert.deepEqual([kept.status, kept.body.desktop_sessions_revoked], [200, 0]);
+  const live = () => env.DB.sqlite.prepare('SELECT count(*) AS n FROM desktop_refresh_tokens WHERE user_id = ? AND revoked_at IS NULL AND used_at IS NULL').get(id).n;
+  assert.equal(live(), 1);
+  const versioned = (await auth.createSessionCookie(id, 'subject', 'test-session-secret', 1)).cookieHeader.split(';')[0];
+  const ended = await call(env, '/api/account/password', { cookie: versioned,
+    body: { current_password: 'second1234', new_password: 'third1234', revoke_desktop_sessions: true } });
+  assert.deepEqual([ended.status, ended.body.desktop_sessions_revoked], [200, 1]);
+  assert.equal(live(), 0);
 });

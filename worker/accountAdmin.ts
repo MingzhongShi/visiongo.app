@@ -20,6 +20,7 @@ import {
   getSession,
   getUserByEmail,
   hashPassword,
+  LEGACY_PASSWORD_ITERATIONS,
   passwordPolicyError,
   PASSWORD_ITERATIONS,
   registerUserWithEmail,
@@ -68,10 +69,16 @@ export function temporaryPassword(): string {
   }
 }
 
-async function hasPassword(env: Env, userId: string): Promise<boolean> {
-  const row = await requireDatabase(env).prepare('SELECT password_hash FROM users WHERE id = ?')
-    .bind(userId).first<{ password_hash: string | null }>();
-  return !!row?.password_hash;
+interface PasswordRow {
+  password_hash: string | null;
+  password_salt: string | null;
+  password_iterations: number | null;
+}
+
+/** The stored password of the account itself (by id: emails need not be unique across accounts). */
+async function passwordOf(env: Env, userId: string): Promise<PasswordRow | null> {
+  return requireDatabase(env).prepare('SELECT password_hash, password_salt, password_iterations FROM users WHERE id = ?')
+    .bind(userId).first<PasswordRow>();
 }
 
 /** /api/account/password: GET tells whether a password exists; POST changes or sets it. */
@@ -82,7 +89,7 @@ export async function handleAccountApi(request: Request, env: Env, url: URL): Pr
   const { user } = session;
 
   if (request.method === 'GET') {
-    return json({ has_password: await hasPassword(env, user.id), email_sign_in: methodEnabled(env, 'email') });
+    return json({ has_password: !!(await passwordOf(env, user.id))?.password_hash, email_sign_in: methodEnabled(env, 'email') });
   }
   if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
 
@@ -93,11 +100,11 @@ export async function handleAccountApi(request: Request, env: Env, url: URL): Pr
   if (weak) return json({ error: weak }, 400);
   if (!await allowRequest(env, 'account-password', user.id, 10, 600)) return json({ error: '尝试次数过多，请稍后重试' }, 429);
 
-  const record = await getUserByEmail(env, user.email);
-  if (!record || record.id !== user.id) return json({ error: 'Unauthorized' }, 401);
-  if (record.passwordHash && record.passwordSalt) {
-    const computed = await hashPassword(current, record.passwordSalt, record.passwordIterations);
-    if (!equalStrings(computed, record.passwordHash)) return json({ error: '当前密码不正确' }, 400);
+  const record = await passwordOf(env, user.id);
+  if (!record) return json({ error: 'Unauthorized' }, 401);
+  if (record.password_hash && record.password_salt) {
+    const computed = await hashPassword(current, record.password_salt, record.password_iterations || LEGACY_PASSWORD_ITERATIONS);
+    if (!equalStrings(computed, record.password_hash)) return json({ error: '当前密码不正确' }, 400);
   } else if (Date.now() - session.signedInAt > FRESH_SIGN_IN_MS) {
     return json({ error: '为安全起见，请退出后重新登录，再设置密码' }, 401);
   }
@@ -105,12 +112,15 @@ export async function handleAccountApi(request: Request, env: Env, url: URL): Pr
   const salt = generateSalt();
   const hash = await hashPassword(next, salt, PASSWORD_ITERATIONS);
   const version = (user.sessionVersion || 0) + 1;
-  // Other browsers are signed out; this one gets a fresh cookie. Desktop sign-ins stay.
+  // Other browsers are signed out; this one gets a fresh cookie. Desktop sign-ins stay unless
+  // the user asks to end them too (revoke_desktop_sessions: true).
   await requireDatabase(env).prepare(
     "UPDATE users SET password_hash = ?, password_salt = ?, password_iterations = ?, session_version = ?, auth_provider = COALESCE(auth_provider, 'email') WHERE id = ?"
   ).bind(hash, salt, PASSWORD_ITERATIONS, version, user.id).run();
+  const desktopRevoked = body.revoke_desktop_sessions === true ? await revokeUserSessions(env, user.id) : 0;
   const { cookieHeader } = await createSessionCookie(user.id, user.email, env.SESSION_SECRET, version);
-  return Response.json({ success: true }, { headers: { 'Cache-Control': 'no-store', 'Set-Cookie': cookieHeader } });
+  return Response.json({ success: true, desktop_sessions_revoked: desktopRevoked },
+                       { headers: { 'Cache-Control': 'no-store', 'Set-Cookie': cookieHeader } });
 }
 
 interface AdminUserRow {

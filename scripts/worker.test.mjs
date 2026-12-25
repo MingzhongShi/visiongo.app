@@ -517,3 +517,70 @@ test('security headers, immutable asset caching, source map blocking and admin i
   assert.equal(adminData.inquiries.length, 1);
   assert.equal(adminData.inquiries[0].email, 'engineer@example.com');
 });
+
+test('a path that looks like another host is redirected within the site, never off it', async () => {
+  const env = { ...environment(), PUBLIC_ORIGIN: 'https://visiongo.app' };
+  for (const path of ['//example.com/x?y=1', '///example.com/x?y=1']) {
+    const response = await worker.fetch(new Request(`https://www.visiongo.app${path}`), env, { waitUntil() {} });
+    assert.equal(response.status, 301, path);
+    assert.equal(response.headers.get('Location'), 'https://visiongo.app/example.com/x?y=1', path);
+  }
+});
+
+test('an email with Chinese characters registers and signs in; cookies issued before stay valid', async () => {
+  const env = environment();
+  await auth.saveVerificationCode(env, '张三@qq.com', '123456');
+  const registration = await request('/api/auth/email/register', { email: '张三@qq.com', code: '123456', password: 'password-1', displayName: '张'.repeat(300) }, env);
+  assert.equal(registration.status, 200);
+  const me = await (await request('/api/auth/me', undefined, env, { Cookie: sessionOf(registration) })).json();
+  assert.equal(me.user.email, '张三@qq.com');
+  assert.equal([...me.user.displayName].length, 128);  // capped
+  const login = await request('/api/auth/email/login', { email: '张三@qq.com', password: 'password-1' }, env);
+  assert.equal(login.status, 200);
+  assert.equal((await (await request('/api/auth/me', undefined, env, { Cookie: sessionOf(login) })).json()).user.id, me.user.id);
+
+  // The former encoding (btoa of an ASCII payload) verifies unchanged.
+  const payload = Buffer.from(JSON.stringify({ userId: me.user.id, authSubject: 'x@example.com', exp: Date.now() + 60000, iat: Date.now(), sv: 0 })).toString('base64url');
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.SESSION_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const signature = Buffer.from(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload))).toString('base64url');
+  assert.equal((await (await request('/api/auth/me', undefined, env, { Cookie: `vg_session=${payload}.${signature}` })).json()).user.id, me.user.id);
+});
+
+test('a verification code is void after five wrong tries, even one an administrator issued for a day', async () => {
+  const env = environment();
+  await auth.saveVerificationCode(env, 'lock@example.com', '123456', 'register', 24 * 3600 * 1000);
+  for (let index = 0; index < 5; index++) {
+    assert.equal((await request('/api/auth/email/register', { email: 'lock@example.com', code: String(200000 + index), password: 'password-1' }, env)).status, 400);
+  }
+  assert.equal(env.DB.sqlite.prepare('SELECT count(*) AS n FROM email_verification_codes').get().n, 0);
+  assert.equal((await request('/api/auth/email/register', { email: 'lock@example.com', code: '123456', password: 'password-1' }, env)).status, 400);
+  // Fewer wrong tries leave the code usable.
+  await auth.saveVerificationCode(env, 'ok@example.com', '654321');
+  assert.equal(await auth.consumeVerificationCode(env, 'ok@example.com', '000000'), 'invalid');
+  assert.equal(await auth.consumeVerificationCode(env, 'ok@example.com', '654321'), 'ok');
+  await auth.saveVerificationCode(env, 'late@example.com', '111111', 'register', -1000);
+  assert.equal(await auth.consumeVerificationCode(env, 'late@example.com', '111111'), 'expired');
+});
+
+test('signing out voids the session cookie, also a copy of it', async () => {
+  const env = environment();
+  await auth.saveVerificationCode(env, 'out@example.com', '123456');
+  const cookie = sessionOf(await request('/api/auth/email/register', { email: 'out@example.com', code: '123456', password: 'password-1' }, env));
+  assert.ok((await (await request('/api/auth/me', undefined, env, { Cookie: cookie })).json()).user);
+  assert.equal((await request('/api/auth/logout', {}, env, { Cookie: cookie })).status, 200);
+  assert.equal((await (await request('/api/auth/me', undefined, env, { Cookie: cookie })).json()).user, null);
+});
+
+test('contact inquiries are limited per address as well as per email; session posts must come from this site', async () => {
+  const env = environment();
+  const statuses = [];
+  for (let index = 0; index < 11; index++) {
+    statuses.push((await request('/api/contact', { ...form(), email: `buyer${index}@example.com` }, env, { 'CF-Connecting-IP': '198.51.100.7' })).status);
+  }
+  assert.deepEqual([statuses.slice(0, 10).every(status => status === 201), statuses[10]], [true, 429]);
+  for (const path of ['/api/auth/desktop-code', '/api/auth/google', '/api/auth/logout']) {
+    assert.equal((await request(path, {}, env, { Origin: 'https://evil.example' })).status, 403, path);
+  }
+  // Same-site posts (the /auth/desktop page for VisionStudio) pass the guard.
+  assert.equal((await request('/api/auth/desktop-code', {}, env, { Origin: 'https://visiongo.app' })).status, 401);
+});

@@ -1,7 +1,9 @@
 // Desktop sign-in endpoints of SDK/schemas/identity.json plus the page flow that mints the code.
 import type { Env, User } from '../types';
 import { createDesktopAccessToken, createDesktopAuthCode, getSession, getUserById, verifyDesktopAuthCode, verifyPkceChallenge } from '../auth';
-import { desktopTokenIssuer, OFFLINE_FILE_AUDIENCE, signDesktopJws } from '../auth/desktopTokens';
+import { desktopTokenIssuer, OFFLINE_FILE_AUDIENCE, PKCE_CHALLENGE, signDesktopJws } from '../auth/desktopTokens';
+import { requireDatabase } from '../reliability';
+import { allowedRedirectUri } from './session';
 import { activeMemberIds, effectiveRole, isActiveAdmin, rememberTenant, resolveTenant, ResolvedTenant } from '../organizations';
 import { deviceName, inspectRefreshToken, issueRefreshToken, revokeWithRefreshToken, rotateRefreshToken } from '../desktopSessions';
 
@@ -78,16 +80,25 @@ async function desktopCode(request: Request, env: Env): Promise<Response> {
     if (typeof body.max_age === 'number' && Date.now() - session.signedInAt > Math.max(0, body.max_age) * 1000) {
       return pageAnswer({ error: 'login_required', error_description: 'Sign in again to authorize this client' }, 401);
     }
-    const challenge = body.code_challenge;
+    const challenge = text(body.code_challenge);
     if (!challenge) return pageAnswer({ error: 'code_challenge is required' }, 400);
+    // Only S256 (VisionStudio and the VisionCloud admin panel both use it); absent means S256.
+    if (body.code_challenge_method !== undefined && body.code_challenge_method !== 'S256') {
+      return pageAnswer({ error: 'code_challenge_method must be S256' }, 400);
+    }
+    if (!PKCE_CHALLENGE.test(challenge)) return pageAnswer({ error: 'code_challenge must be 43-128 base64url characters' }, 400);
+    // The page may name where it returns the code; it must be a desktop loopback or a listed admin panel.
+    const redirectUri = text(body.redirect_uri);
+    if (body.redirect_uri !== undefined && (!redirectUri || !allowedRedirectUri(env, redirectUri))) {
+      return pageAnswer({ error: 'redirect_uri is not allowed' }, 400);
+    }
     let tenantId: string | undefined;
     if (body.tenant_id) {
       const resolved = await resolveTenant(env, user, body.tenant_id as string);
       if (!resolved) return pageAnswer({ error: 'You are not an active member of this organization' }, 403);
       tenantId = resolved.tenant.tenant_id;
     }
-    const method = body.code_challenge_method === 'plain' ? 'plain' : 'S256';
-    const code = await createDesktopAuthCode(user, challenge as string, method, env.SESSION_SECRET, tenantId);
+    const code = await createDesktopAuthCode(user, challenge, env.SESSION_SECRET, tenantId, redirectUri);
     return pageAnswer({ code, expires_in: 300 }, 200);
   } catch (err) {
     console.error('[Desktop Code Error]:', err);
@@ -102,10 +113,20 @@ async function exchangeCode(body: Body, env: Env): Promise<Response> {
     return desktopError(400, 'invalid_request', 'grant_type=authorization_code, code, and code_verifier are required');
   }
   const authCode = await verifyDesktopAuthCode(code, env.SESSION_SECRET);
-  if (!authCode) return desktopError(400, 'invalid_grant', 'Authorization code is invalid or expired');
-  if (!await verifyPkceChallenge(verifier, authCode.codeChallenge, authCode.codeChallengeMethod)) {
+  if (!authCode || authCode.codeChallengeMethod !== 'S256') return desktopError(400, 'invalid_grant', 'Authorization code is invalid or expired');
+  // A client that names its redirect_uri must name the one the code was issued for (RFC 6749 4.1.3).
+  const redirectUri = text(body.redirect_uri);
+  if (redirectUri !== undefined && authCode.redirectUri && redirectUri !== authCode.redirectUri) {
+    return desktopError(400, 'invalid_grant', 'redirect_uri does not match the authorization request');
+  }
+  if (!await verifyPkceChallenge(verifier, authCode.codeChallenge)) {
     return desktopError(400, 'invalid_grant', 'PKCE code_verifier verification failed');
   }
+  // Single use: only the first redemption records the code.
+  const redeemed = await requireDatabase(env).prepare(
+    'INSERT INTO desktop_auth_code_redemptions (jti, expires_at) VALUES (?, ?) ON CONFLICT(jti) DO NOTHING'
+  ).bind(authCode.jti, authCode.exp).run();
+  if (!redeemed.meta.changes) return desktopError(400, 'invalid_grant', 'Authorization code was already used');
   const user = await getUserById(env, authCode.userId);
   if (!user) return desktopError(400, 'invalid_grant', 'User not found');
   // The organization chosen on the authorization page wins over the client's preference.
@@ -151,6 +172,9 @@ async function revoke(body: Body, env: Env): Promise<Response> {
   return new Response(JSON.stringify({ revoked }), { status: 200, headers: DESKTOP_HEADERS });
 }
 
+/** Lifetime of an offline engineer file (identity 5); the member list has none, a newer list replaces it. */
+const OFFLINE_ENGINEER_FILE_DAYS = 30;
+
 /** File name part: letters, digits, - and _ only. */
 const fileSafe = (value: string) => value.replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 64) || 'org';
 
@@ -173,7 +197,8 @@ async function offlineFile(request: Request, env: Env, kind: 'offline_engineer' 
     const now = Math.floor(Date.now() / 1000);
     const common = { iss: desktopTokenIssuer(env), aud: OFFLINE_FILE_AUDIENCE, tenant_id: tenant.tenant_id, iat: now, jti: crypto.randomUUID() };
     if (kind === 'offline_engineer') {
-      const file = await signDesktopJws(env, { typ: kind, ...common, sub: user.id,
+      // Valid for OFFLINE_ENGINEER_FILE_DAYS; the station asks for a fresh file after that.
+      const file = await signDesktopJws(env, { typ: kind, ...common, exp: now + OFFLINE_ENGINEER_FILE_DAYS * 24 * 3600, sub: user.id,
         username: user.displayName || user.email.split('@')[0], tenant_name: tenant.name });
       return pageAnswer({ file, file_name: `engineer-${fileSafe(user.displayName || user.id)}.vgauth` }, 200);
     }
