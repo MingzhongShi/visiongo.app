@@ -1,7 +1,6 @@
-import { Suspense, useCallback, useState, type ComponentType } from 'react';
+import { lazy, Suspense, useCallback, useState, type ComponentType } from 'react';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
-import { ContactModal } from './components/ContactModal';
 import { LanguageProvider, useLanguage } from './i18n/LanguageContext';
 import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -9,6 +8,9 @@ import { renderRoute, SSRPages } from './routes';
 import { useSiteLocation } from './useSiteLocation';
 import type { SupportedLocale } from './types/i18n';
 import { appText } from './i18n/text/App';
+
+// The contact form is loaded the first time someone opens it.
+const ContactModal = lazy(() => import('./components/ContactModal').then(module => ({ default: module.ContactModal })));
 
 interface AppProps { initialPath?: string; initialLocale?: SupportedLocale; ssrPages?: Record<string, Record<string, ComponentType>> }
 
@@ -20,7 +22,7 @@ function AppContent({ initialPath }: AppProps) {
   const openContact = useCallback(() => setContactOpen(true), []);
   const zh = locale === 'zh';
   return (
-    <div onClick={followLink} className="flex min-h-screen flex-col bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
+    <div onClick={followLink} className="flex min-h-screen flex-col">
       <a className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[110] focus:rounded-xl focus:bg-white focus:p-3 focus:text-zinc-900 focus:shadow-lg dark:focus:bg-zinc-800 dark:focus:text-white" href="#main-content">{appText(zh).skipToContent}</a>
       <Navbar currentPath={path} onNavigate={navigate} onOpenContact={openContact} />
       <main id="main-content" className="flex-1">
@@ -29,7 +31,7 @@ function AppContent({ initialPath }: AppProps) {
         </Suspense>
       </main>
       <Footer onNavigate={navigate} onOpenContact={openContact} />
-      <ContactModal isOpen={contactOpen} onClose={closeContact} />
+      {contactOpen && <Suspense fallback={null}><ContactModal isOpen onClose={closeContact} /></Suspense>}
     </div>
   );
 }

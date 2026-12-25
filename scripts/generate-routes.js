@@ -33,14 +33,19 @@ try {
     const metas = [
       ['name', 'title', pageTitle], ['name', 'description', description], ['name', 'robots', privatePage ? 'noindex, follow' : 'index, follow'],
       ['property', 'og:title', pageTitle], ['property', 'og:description', description], ['property', 'og:url', canonical],
-      ['property', 'twitter:title', pageTitle], ['property', 'twitter:description', description], ['property', 'twitter:url', canonical],
+      ['name', 'twitter:title', pageTitle], ['name', 'twitter:description', description], ['name', 'twitter:url', canonical],
     ];
-    for (const [attr, key, value] of metas) html = html.replace(new RegExp(`<meta\\s+${attr}="${key}"\\s+content="[\\s\\S]*?"\\s*\\/>`), `<meta ${attr}="${key}" content="${escape(value)}" />`);
+    for (const [attr, key, value] of metas) {
+      const pattern = new RegExp(`<meta\\s+${attr}="${key}"\\s+content="[\\s\\S]*?"\\s*\\/>`);
+      // A renamed tag in index.html must not silently leave the home page's text on every page.
+      if (!pattern.test(html)) throw new Error(`index.html has no <meta ${attr}="${key}">`);
+      html = html.replace(pattern, () => `<meta ${attr}="${key}" content="${escape(value)}" />`);
+    }
     html = html.replace(/<link\s+rel="canonical"\s+href="[^"]*"\s*\/>/, `<link rel="canonical" href="${canonical}" />`);
     if (!privatePage) {
       const links = [['en', local(route.path, 'en')], ['zh-CN', local(route.path, 'zh')], ['x-default', local(route.path, 'en')]].map(([lang, pathname]) => `<link rel="alternate" hreflang="${lang}" href="${origin}${pathname}" />`).join('\n');
       const schema = JSON.stringify(buildPageSchema({ plainPath: route.path, title: pageTitle, description, url: canonical, origin, locale })).replaceAll('<', '\\u003c');
-      html = html.replace('</head>', `${links}\n<meta property="og:locale" content="${locale === 'zh' ? 'zh_CN' : 'en_US'}" />\n<script type="application/ld+json">${schema}</script>\n</head>`);
+      html = html.replace('</head>', `${links}\n<meta property="og:locale" content="${locale === 'zh' ? 'zh_CN' : 'en_US'}" />\n<meta property="og:locale:alternate" content="${locale === 'zh' ? 'en_US' : 'zh_CN'}" />\n<script type="application/ld+json">${schema}</script>\n</head>`);
       urls.push(canonical);
     }
     const relative = routePath === '/' ? '' : routePath.slice(1);
