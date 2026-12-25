@@ -4,6 +4,7 @@ import { ArrowRight, Check } from 'lucide-react';
 import { Product } from '../types';
 import { useLanguage } from '../i18n/LanguageContext';
 import { productCardText } from '../i18n/text/ProductCard';
+import { productPageText } from '../i18n/text/ProductPage';
 
 interface ProductCardProps {
   product: Product;
@@ -28,7 +29,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect }) =
       className="card-link group relative flex flex-col overflow-hidden p-7"
     >
       <div className="absolute inset-x-0 top-0 h-1 opacity-80 transition-opacity group-hover:opacity-100" style={{ backgroundColor: product.accentColor }} />
-      <span className={`tag mb-4 self-start ${accent.tag}`}>{product.shortAction}</span>
+      <span className={`tag mb-4 self-start ${accent.tag}`}>{productPageText(locale).phaseLabels[product.shortAction]}</span>
       <h3 className="text-2xl font-semibold text-zinc-950 transition-colors group-hover:text-emerald-700 dark:text-white dark:group-hover:text-emerald-300">{product.name}</h3>
       <p className="mt-1 text-sm font-medium text-zinc-700 dark:text-zinc-300">{product.tagline}</p>
       <p className="mt-3 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">{product.summary}</p>

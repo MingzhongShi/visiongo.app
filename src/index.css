@@ -79,7 +79,7 @@ html.dark .tech-grid {
 @layer components {
   .site-container { @apply mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8; }
   .page-shell { @apply site-container min-h-screen pb-20 pt-28 text-zinc-900 dark:text-zinc-100; }
-  .section { @apply py-16 sm:py-20; }
+  .section { @apply py-12 sm:py-20; }
   .section-band { @apply border-y border-zinc-200 bg-zinc-100/70 dark:border-zinc-800 dark:bg-zinc-900/20; }
 
   .eyebrow { @apply text-sm font-medium text-emerald-700 dark:text-emerald-400; }
@@ -102,6 +102,10 @@ html.dark .tech-grid {
   .form-input { @apply mt-2 block min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2.5 text-sm font-normal text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-600/60 focus:outline-none disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-950 dark:text-white dark:placeholder:text-zinc-500 dark:focus:border-emerald-500/60; }
 }
 :focus-visible { outline: 2px solid #10b981; outline-offset: 3px; }
+/* Fields keep a visible ring even where a class removes the outline (focus:outline-none). */
+input:focus-visible, select:focus-visible, textarea:focus-visible { box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.45); }
+/* Headings and <main> focused after client-side navigation (useSiteLocation) need no ring. */
+h1[tabindex="-1"]:focus, main[tabindex="-1"]:focus { outline: none; }
 [id] { scroll-margin-top: 6rem; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }

@@ -7,12 +7,7 @@ import { SiteLink } from '../components/SiteLink';
 import { useLanguage } from '../i18n/LanguageContext';
 import { solutionsPageText } from '../i18n/text/SolutionsPage';
 
-interface SolutionsPageProps {
-  onNavigate: (path: string) => void;
-  onOpenContact: () => void;
-}
-
-export const SolutionsPage: React.FC<SolutionsPageProps> = ({ onNavigate }) => {
+export function SolutionsPage() {
   const { locale } = useLanguage();
   const tx = solutionsPageText(locale);
   const solutions = getSolutions(locale);
@@ -29,7 +24,7 @@ export const SolutionsPage: React.FC<SolutionsPageProps> = ({ onNavigate }) => {
         description={tx.exploreMatchingMeasurement}
       />
 
-      <div className="mb-8 flex flex-wrap gap-2" role="tablist" aria-label={tx.badge}>
+      <div className="mb-8 flex flex-wrap gap-2" role="group" aria-label={tx.badge}>
         {([
           ['all', tx.filterAll],
           ['task', tx.filterTask],
@@ -40,8 +35,7 @@ export const SolutionsPage: React.FC<SolutionsPageProps> = ({ onNavigate }) => {
             <button
               key={key}
               type="button"
-              role="tab"
-              aria-selected={active}
+              aria-pressed={active}
               onClick={() => setFilter(key)}
               className={`rounded-xl border px-4 py-2 text-sm font-medium transition-colors ${
                 active
@@ -69,7 +63,7 @@ export const SolutionsPage: React.FC<SolutionsPageProps> = ({ onNavigate }) => {
                   <div className="flex flex-wrap items-center gap-1.5">
                     {sol.pipeline.map((step, stepIdx) => (
                       <React.Fragment key={step}>
-                        <span className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1 font-mono text-xs text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">{step}</span>
+                        <span className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">{step}</span>
                         {stepIdx < sol.pipeline!.length - 1 && <ChevronRight className="h-3.5 w-3.5 text-zinc-400 dark:text-zinc-600" aria-hidden="true" />}
                       </React.Fragment>
                     ))}
@@ -81,14 +75,13 @@ export const SolutionsPage: React.FC<SolutionsPageProps> = ({ onNavigate }) => {
                 <p className="mb-3 text-sm text-zinc-600 dark:text-zinc-400">{tx.recommendedStack}</p>
                 <div className="flex flex-wrap gap-2">
                   {sol.recommendedStack.map(item => (
-                    <button
+                    <SiteLink
                       key={item}
-                      type="button"
-                      onClick={() => onNavigate(`/products/${item.toLowerCase()}`)}
-                      className="tag cursor-pointer transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:hover:border-zinc-500 dark:hover:text-white"
+                      href={`/products/${item.toLowerCase()}`}
+                      className="tag transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:hover:border-zinc-500 dark:hover:text-white"
                     >
-                      <Layers className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />{item}
-                    </button>
+                      <Layers className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />{item}
+                    </SiteLink>
                   ))}
                 </div>
               </div>
@@ -122,4 +115,4 @@ export const SolutionsPage: React.FC<SolutionsPageProps> = ({ onNavigate }) => {
       </section>
     </div>
   );
-};
+}

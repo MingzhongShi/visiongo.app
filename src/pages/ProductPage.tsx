@@ -10,7 +10,6 @@ import { SafetyControlDiagram } from '../components/SafetyControlDiagram';
 
 interface ProductPageProps {
   slug: string;
-  onNavigate: (path: string) => void;
   onOpenContact: () => void;
 }
 
@@ -59,7 +58,7 @@ export const ProductPage: React.FC<ProductPageProps> = ({ slug, onOpenContact })
         canonicalPath={`/products/${product.slug}`}
       />
 
-      <nav aria-label={tx.breadcrumb} className="mb-8 flex items-center gap-2 text-sm text-zinc-500">
+      <nav aria-label={tx.breadcrumb} className="mb-8 flex items-center gap-2 text-sm text-zinc-600 dark:text-zinc-400">
         <SiteLink href="/" className="hover:text-zinc-900 dark:hover:text-zinc-300">{tx.home}</SiteLink>
         <span aria-hidden="true">/</span>
         <SiteLink href="/#products" className="hover:text-zinc-900 dark:hover:text-zinc-300">{tx.products}</SiteLink>
@@ -70,7 +69,7 @@ export const ProductPage: React.FC<ProductPageProps> = ({ slug, onOpenContact })
       <section className="surface-card tech-grid relative mb-12 grid gap-10 overflow-hidden p-8 sm:p-12 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         <div className="absolute inset-x-0 top-0 h-1.5" style={{ backgroundColor: product.accentColor }} />
         <div className="space-y-5">
-          <span className={`tag ${accent.tag}`}>{product.shortAction} {tx.phaseSuffix}</span>
+          <span className={`tag ${accent.tag}`}>{tx.phaseLabels[product.shortAction]}</span>
           <h1 className="page-title">{product.name}</h1>
           <p className="text-xl font-medium text-zinc-700 dark:text-zinc-300 sm:text-2xl">{product.tagline}</p>
           <p className="lead">{product.description}</p>
@@ -82,7 +81,7 @@ export const ProductPage: React.FC<ProductPageProps> = ({ slug, onOpenContact })
         <dl className="space-y-5 self-center rounded-2xl border border-zinc-200 bg-zinc-50/90 p-6 dark:border-zinc-800 dark:bg-zinc-950/70">
           {specs.map(([label, value]) => (
             <div key={label}>
-              <dt className="text-xs text-zinc-500">{label}</dt>
+              <dt className="text-xs text-zinc-600 dark:text-zinc-400">{label}</dt>
               <dd className="mt-1 text-sm leading-relaxed text-zinc-800 dark:text-zinc-200">{value}</dd>
             </div>
           ))}
@@ -154,7 +153,7 @@ export const ProductPage: React.FC<ProductPageProps> = ({ slug, onOpenContact })
           <div className="overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950">
             <div className="flex items-center justify-between border-b border-zinc-800 bg-zinc-900 px-4 py-3 font-mono text-xs text-zinc-400">
               <span className="flex items-center gap-2"><Terminal className="h-3.5 w-3.5 text-emerald-400" />{product.sampleCodeOrConfig.filename}</span>
-              <span className="text-[10px] uppercase text-zinc-500">{product.sampleCodeOrConfig.language}</span>
+              <span className="text-[10px] uppercase text-zinc-400">{product.sampleCodeOrConfig.language}</span>
             </div>
             <pre className="overflow-x-auto p-6 font-mono text-xs leading-relaxed text-zinc-300"><code>{product.sampleCodeOrConfig.code}</code></pre>
           </div>
@@ -166,7 +165,7 @@ export const ProductPage: React.FC<ProductPageProps> = ({ slug, onOpenContact })
         <div className="flex flex-wrap items-center gap-2">
           {allProducts.map(p => (
             <SiteLink key={p.id} href={`/products/${p.slug}`} aria-current={p.slug === product.slug ? 'page' : undefined}
-                      className={`rounded-lg px-3 py-1.5 text-sm transition-colors ${p.slug === product.slug ? 'bg-zinc-200 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-white' : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-500 dark:hover:bg-zinc-900 dark:hover:text-zinc-300'}`}>
+                      className={`rounded-lg px-3 py-1.5 text-sm transition-colors ${p.slug === product.slug ? 'bg-zinc-200 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-white' : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-300'}`}>
               {p.name}
             </SiteLink>
           ))}

@@ -43,10 +43,10 @@ export const PrivacyPolicyPage: React.FC = () => {
 
           {/* Section 2: Anonymous Downloads & Telemetry */}
           <div className="space-y-4">
-            <h3 className="text-lg font-bold text-zinc-950 dark:text-white flex items-center gap-2">
+            <h2 className="text-lg font-bold text-zinc-950 dark:text-white flex items-center gap-2">
               <Server className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
               <span>{privacyPolicyPageText(locale).softwareDownloadsAnonymous}</span>
-            </h3>
+            </h2>
             <p>
               {privacyPolicyPageText(locale).downloadingVisiongoSoftware}
             </p>
@@ -68,10 +68,10 @@ export const PrivacyPolicyPage: React.FC = () => {
 
           {/* Section 3: Google Authentication */}
           <div className="space-y-4">
-            <h3 className="text-lg font-bold text-zinc-950 dark:text-white flex items-center gap-2">
+            <h2 className="text-lg font-bold text-zinc-950 dark:text-white flex items-center gap-2">
               <Lock className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
               <span>{privacyPolicyPageText(locale).googleAuthenticationAccount}</span>
-            </h3>
+            </h2>
             <p>
               {privacyPolicyPageText(locale).weProvideAn}
             </p>
@@ -97,10 +97,10 @@ export const PrivacyPolicyPage: React.FC = () => {
           </div>
           {/* Section 4: Contact Form */}
           <div className="space-y-4">
-            <h3 className="text-lg font-bold text-zinc-950 dark:text-white flex items-center gap-2">
+            <h2 className="text-lg font-bold text-zinc-950 dark:text-white flex items-center gap-2">
               <Mail className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
               <span>{privacyPolicyPageText(locale).contactInquiriesPilots}</span>
-            </h3>
+            </h2>
             <p>
               {privacyPolicyPageText(locale).whenSubmittingInquiries}
             </p>
@@ -108,10 +108,10 @@ export const PrivacyPolicyPage: React.FC = () => {
 
           {/* Section 5: Cookies */}
           <div className="space-y-4">
-            <h3 className="text-lg font-bold text-zinc-950 dark:text-white flex items-center gap-2">
+            <h2 className="text-lg font-bold text-zinc-950 dark:text-white flex items-center gap-2">
               <Eye className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
               <span>{privacyPolicyPageText(locale).cookiesSessions}</span>
-            </h3>
+            </h2>
             <p>
               {privacyPolicyPageText(locale).weDoNot}
             </p>
@@ -122,9 +122,9 @@ export const PrivacyPolicyPage: React.FC = () => {
 
           {/* Section 6: Inquiries */}
           <div className="surface-card p-6 space-y-2">
-            <h4 className="text-base font-bold text-zinc-950 dark:text-white">
+            <h2 className="text-base font-bold text-zinc-950 dark:text-white">
               {privacyPolicyPageText(locale).userRightsContact}
-            </h4>
+            </h2>
             <p className="text-xs text-zinc-600 dark:text-zinc-400">
               {privacyPolicyPageText(locale).toRequestAccess}
             </p>

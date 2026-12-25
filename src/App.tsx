@@ -24,13 +24,13 @@ function AppContent({ initialPath }: AppProps) {
   return (
     <div onClick={followLink} className="flex min-h-screen flex-col">
       <a className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[110] focus:rounded-xl focus:bg-white focus:p-3 focus:text-zinc-900 focus:shadow-lg dark:focus:bg-zinc-800 dark:focus:text-white" href="#main-content">{appText(zh).skipToContent}</a>
-      <Navbar currentPath={path} onNavigate={navigate} onOpenContact={openContact} />
+      <Navbar currentPath={path} onOpenContact={openContact} />
       <main id="main-content" className="flex-1">
         <Suspense fallback={<div role="status" className="page-shell text-zinc-600 dark:text-zinc-400">{appText(zh).loadingPage}</div>}>
           {renderRoute(path, { navigate, openContact })}
         </Suspense>
       </main>
-      <Footer onNavigate={navigate} onOpenContact={openContact} />
+      <Footer />
       {contactOpen && <Suspense fallback={null}><ContactModal isOpen onClose={closeContact} /></Suspense>}
     </div>
   );

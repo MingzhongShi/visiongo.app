@@ -29,8 +29,8 @@ const HomePage = page<Props<typeof import('./pages/HomePage').HomePage>>('HomePa
 const NotFoundPage = page<Record<string, never>>('NotFoundPage');
 const ProductPage = page<Props<typeof import('./pages/ProductPage').ProductPage>>('ProductPage');
 const DownloadsPage = page<Props<typeof import('./pages/DownloadsPage').DownloadsPage>>('DownloadsPage');
-const SolutionsPage = page<Props<typeof import('./pages/SolutionsPage').SolutionsPage>>('SolutionsPage');
-const DevelopersPage = page<Props<typeof import('./pages/DevelopersPage').DevelopersPage>>('DevelopersPage');
+const SolutionsPage = page<Record<string, never>>('SolutionsPage');
+const DevelopersPage = page<Record<string, never>>('DevelopersPage');
 const ResourcesPage = page<{ slug?: string }>('ResourcesPage');
 const AboutPage = page<Props<typeof import('./pages/AboutPage').AboutPage>>('AboutPage');
 const AccountPage = page<Props<typeof import('./pages/AccountPage').AccountPage>>('AccountPage');
@@ -46,8 +46,8 @@ export interface RouteContext {
 
 const exact = new Map<string, (c: RouteContext) => ReactElement>([
   ['/', c => <HomePage onNavigate={c.navigate} onOpenContact={c.openContact} />],
-  ['/solutions', c => <SolutionsPage onNavigate={c.navigate} onOpenContact={c.openContact} />],
-  ['/developers', c => <DevelopersPage onNavigate={c.navigate} />],
+  ['/solutions', () => <SolutionsPage />],
+  ['/developers', () => <DevelopersPage />],
   ['/resources', () => <ResourcesPage />],
   ['/about', c => <AboutPage onOpenContact={c.openContact} />],
   ['/contact', () => <ContactPage />],
@@ -60,7 +60,7 @@ const exact = new Map<string, (c: RouteContext) => ReactElement>([
 
 /** Public paths with a parameter; `rest` is the path after the prefix. */
 const prefixed: Array<[string, (rest: string, c: RouteContext) => ReactElement]> = [
-  ['/products/', (slug, c) => <ProductPage slug={slug} onNavigate={c.navigate} onOpenContact={c.openContact} />],
+  ['/products/', (slug, c) => <ProductPage slug={slug} onOpenContact={c.openContact} />],
   ['/downloads', (rest, c) => {
     const [, product, version] = rest.split('/');
     return <DownloadsPage initialProduct={product as DownloadableProduct | undefined} initialVersion={version} onNavigate={c.navigate} onOpenContact={c.openContact} />;

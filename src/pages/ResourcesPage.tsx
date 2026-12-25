@@ -50,7 +50,7 @@ export function ResourcesPage({ slug }: { slug?: string }) {
         <>
           <SectionHeader as="h1" badge={navbarText(locale).resources} title={tx.engineeringResourcesAnd} description={tx.practicalGuidanceFor} />
 
-          <div className="mb-8 flex flex-wrap gap-2" role="tablist" aria-label={navbarText(locale).resources}>
+          <div className="mb-8 flex flex-wrap gap-2" role="group" aria-label={navbarText(locale).resources}>
             {([
               ['all', tx.filterAll],
               ['tutorial', tx.filterTutorial],
@@ -63,8 +63,7 @@ export function ResourcesPage({ slug }: { slug?: string }) {
                 <button
                   key={key}
                   type="button"
-                  role="tab"
-                  aria-selected={active}
+                  aria-pressed={active}
                   onClick={() => setFilter(key)}
                   className={`rounded-xl border px-4 py-2 text-sm font-medium transition-colors ${
                     active

@@ -6,7 +6,7 @@ const icpRecord = import.meta.env.VITE_ICP_RECORD;
 // The build year, not the visitor's clock: prerendered and hydrated markup must match.
 const copyrightYear = typeof __BUILD_YEAR__ === 'number' ? __BUILD_YEAR__ : new Date().getFullYear();
 
-export function Footer(_props: { onNavigate: (path: string) => void; onOpenContact: () => void }) {
+export function Footer() {
   const { locale } = useLanguage();
   const zh = locale === 'zh';
   const columns = [
